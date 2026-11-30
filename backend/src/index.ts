@@ -5,6 +5,7 @@ import { prisma } from "./config/prisma.js";
 import { handleAuthRoutes } from "./modules/auth/auth.routes.js";
 import { handleAuthorizationRoutes } from "./modules/authorization/authorization.routes.js";
 import { handleAuditRoutes } from "./modules/audit/audit.routes.js";
+import { handleUserRoutes } from "./modules/user/user.routes.js";
 import { sendJson } from "./utils/response.js";
 
 export function createApplicationServer() {
@@ -28,7 +29,13 @@ export function createApplicationServer() {
         return;
       }
 
-      // 4. Health check endpoint
+      // 4. Dispatch User Management Routes (/api/admin/users/*)
+      const handledByUser = await handleUserRoutes(request, response);
+      if (handledByUser) {
+        return;
+      }
+
+      // 5. Health check endpoint
       if (request.method === "GET" && request.url === "/health") {
         try {
           await prisma.$queryRaw`SELECT 1`;
