@@ -14,6 +14,12 @@ enum UserRole {
   STUDENT
 }
 
+enum ThesisTitleStatus {
+  PROVISIONAL
+  REVISED
+  APPROVED
+}
+
 enum AvailabilityStatus {
   AVAILABLE
   UNAVAILABLE
@@ -52,14 +58,16 @@ model User {
 }
 
 model Supervision {
-  id           String     @id @default(uuid()) @db.Uuid
-  supervisorId String     @db.Uuid
-  studentId    String     @unique @db.Uuid
-  startedAt    DateTime   @default(now())
-  supervisor   User       @relation("Supervisor", fields: [supervisorId], references: [id], onDelete: Restrict)
-  student      User       @relation("Student", fields: [studentId], references: [id], onDelete: Restrict)
-  sessions     Session[]
-  documents    Document[]
+  id                String            @id @default(uuid()) @db.Uuid
+  supervisorId      String            @db.Uuid
+  studentId         String            @unique @db.Uuid
+  thesisTitle       String?           @map("thesis_title")
+  thesisTitleStatus ThesisTitleStatus @default(PROVISIONAL) @map("thesis_title_status")
+  startedAt         DateTime          @default(now())
+  supervisor        User              @relation("Supervisor", fields: [supervisorId], references: [id], onDelete: Restrict)
+  student           User              @relation("Student", fields: [studentId], references: [id], onDelete: Restrict)
+  sessions          Session[]
+  documents         Document[]
 
   @@map("supervisions")
 }
