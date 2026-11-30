@@ -6,6 +6,7 @@ import { handleAuthRoutes } from "./modules/auth/auth.routes.js";
 import { handleAuthorizationRoutes } from "./modules/authorization/authorization.routes.js";
 import { handleAuditRoutes } from "./modules/audit/audit.routes.js";
 import { handleUserRoutes } from "./modules/user/user.routes.js";
+import { handleSupervisionRoutes } from "./modules/supervision/supervision.routes.js";
 import { sendJson } from "./utils/response.js";
 
 export function createApplicationServer() {
@@ -17,25 +18,31 @@ export function createApplicationServer() {
         return;
       }
 
-      // 2. Dispatch Authorization / RBAC Routes
+      // 2. Dispatch Supervision & Thesis Title Routes (/api/admin/supervisions/*, /api/student/supervision, /api/lecturer/students, /api/supervisions/*)
+      const handledBySupervision = await handleSupervisionRoutes(request, response);
+      if (handledBySupervision) {
+        return;
+      }
+
+      // 3. Dispatch Authorization / RBAC Routes
       const handledByRbac = await handleAuthorizationRoutes(request, response);
       if (handledByRbac) {
         return;
       }
 
-      // 3. Dispatch Audit Routes (/api/audit/*)
+      // 4. Dispatch Audit Routes (/api/audit/*)
       const handledByAudit = await handleAuditRoutes(request, response);
       if (handledByAudit) {
         return;
       }
 
-      // 4. Dispatch User Management Routes (/api/admin/users/*)
+      // 5. Dispatch User Management Routes (/api/admin/users/*)
       const handledByUser = await handleUserRoutes(request, response);
       if (handledByUser) {
         return;
       }
 
-      // 5. Health check endpoint
+      // 6. Health check endpoint
       if (request.method === "GET" && request.url === "/health") {
         try {
           await prisma.$queryRaw`SELECT 1`;
