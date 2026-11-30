@@ -1,0 +1,274 @@
+import { UserRole } from "@prisma/client";
+import { prisma } from "../../config/prisma.js";
+import { authService, type SafeUser } from "../auth/auth.service.js";
+import { auditService } from "../audit/audit.service.js";
+import type { CreateUserInput, UpdateUserInput } from "./user.validation.js";
+
+export interface ListUsersFilter {
+  search?: string;
+  role?: UserRole;
+  isActive?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export class UserService {
+  /**
+   * Membuat akun pengguna baru oleh Admin.
+   * - Memvalidasi keunikan email & identifierNumber
+   * - Melakukan hash pada password (default atau kustom) menggunakan bcrypt
+   * - Mencatat aksi CREATE ke audit log
+   */
+  async createUser(input: CreateUserInput, actorId?: string): Promise<SafeUser> {
+    const existingEmail = await prisma.user.findUnique({
+      where: { email: input.email },
+    });
+    if (existingEmail) {
+      throw new Error("Email sudah terdaftar dalam sistem.");
+    }
+
+    const existingIdentifier = await prisma.user.findUnique({
+      where: { identifierNumber: input.identifierNumber },
+    });
+    if (existingIdentifier) {
+      throw new Error("Nomor identitas (NIM/NIP) sudah terdaftar dalam sistem.");
+    }
+
+    const rawPassword = input.password || "Password123!";
+    const passwordHash = await authService.hashPassword(rawPassword);
+
+    const user = await prisma.user.create({
+      data: {
+        fullName: input.fullName,
+        email: input.email,
+        role: input.role,
+        identifierNumber: input.identifierNumber,
+        passwordHash,
+        isActive: true,
+      },
+    });
+
+    const safeUser: SafeUser = {
+      id: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      role: user.role,
+      identifierNumber: user.identifierNumber,
+      isActive: user.isActive,
+      createdAt: user.createdAt,
+    };
+
+    // Audit log
+    await auditService.record({
+      actorId: actorId || null,
+      entityType: "user",
+      entityId: user.id,
+      action: "USER_CREATED",
+      changes: {
+        fullName: user.fullName,
+        email: user.email,
+        role: user.role,
+        identifierNumber: user.identifierNumber,
+      },
+    });
+
+    return safeUser;
+  }
+
+  /**
+   * Mengambil daftar pengguna dengan filter dan paginasi.
+   */
+  async listUsers(filter: ListUsersFilter = {}): Promise<{ users: SafeUser[]; total: number }> {
+    const { search, role, isActive, limit = 50, offset = 0 } = filter;
+
+    const where: Record<string, unknown> = {};
+
+    if (role) {
+      where.role = role;
+    }
+
+    if (isActive !== undefined) {
+      where.isActive = isActive;
+    }
+
+    if (search && search.trim()) {
+      const term = search.trim();
+      where.OR = [
+        { fullName: { contains: term, mode: "insensitive" } },
+        { email: { contains: term, mode: "insensitive" } },
+        { identifierNumber: { contains: term, mode: "insensitive" } },
+      ];
+    }
+
+    const [users, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: Math.min(limit, 200),
+        skip: offset,
+      }),
+      prisma.user.count({ where }),
+    ]);
+
+    const safeUsers: SafeUser[] = users.map((u) => ({
+      id: u.id,
+      fullName: u.fullName,
+      email: u.email,
+      role: u.role,
+      identifierNumber: u.identifierNumber,
+      isActive: u.isActive,
+      createdAt: u.createdAt,
+    }));
+
+    return { users: safeUsers, total };
+  }
+
+  /**
+   * Mengambil satu pengguna berdasarkan ID.
+   */
+  async getUserById(id: string): Promise<SafeUser | null> {
+    const user = await prisma.user.findUnique({
+      where: { id },
+    });
+    if (!user) return null;
+
+    return {
+      id: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      role: user.role,
+      identifierNumber: user.identifierNumber,
+      isActive: user.isActive,
+      createdAt: user.createdAt,
+    };
+  }
+
+  /**
+   * Memperbarui profil pengguna.
+   * - Memeriksa keunikan email / identifierNumber jika diubah
+   * - Mencatat perubahan ke audit log
+   */
+  async updateUser(id: string, input: UpdateUserInput, actorId?: string): Promise<SafeUser> {
+    const existing = await prisma.user.findUnique({
+      where: { id },
+    });
+    if (!existing) {
+      throw new Error("Pengguna tidak ditemukan.");
+    }
+
+    if (input.email && input.email !== existing.email) {
+      const emailConflict = await prisma.user.findUnique({
+        where: { email: input.email },
+      });
+      if (emailConflict) {
+        throw new Error("Email sudah digunakan oleh akun lain.");
+      }
+    }
+
+    if (input.identifierNumber && input.identifierNumber !== existing.identifierNumber) {
+      const identifierConflict = await prisma.user.findUnique({
+        where: { identifierNumber: input.identifierNumber },
+      });
+      if (identifierConflict) {
+        throw new Error("Nomor identitas (NIM/NIP) sudah digunakan oleh akun lain.");
+      }
+    }
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: {
+        ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(input.role !== undefined ? { role: input.role } : {}),
+        ...(input.identifierNumber !== undefined ? { identifierNumber: input.identifierNumber } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+      },
+    });
+
+    const safeUser: SafeUser = {
+      id: updated.id,
+      fullName: updated.fullName,
+      email: updated.email,
+      role: updated.role,
+      identifierNumber: updated.identifierNumber,
+      isActive: updated.isActive,
+      createdAt: updated.createdAt,
+    };
+
+    // Audit log
+    await auditService.record({
+      actorId: actorId || null,
+      entityType: "user",
+      entityId: id,
+      action: "USER_UPDATED",
+      changes: {
+        ...(input.fullName !== undefined ? { fullName: { old: existing.fullName, new: updated.fullName } } : {}),
+        ...(input.email !== undefined ? { email: { old: existing.email, new: updated.email } } : {}),
+        ...(input.role !== undefined ? { role: { old: existing.role, new: updated.role } } : {}),
+        ...(input.identifierNumber !== undefined ? { identifierNumber: { old: existing.identifierNumber, new: updated.identifierNumber } } : {}),
+        ...(input.isActive !== undefined ? { isActive: { old: existing.isActive, new: updated.isActive } } : {}),
+      },
+    });
+
+    return safeUser;
+  }
+
+  /**
+   * Menonaktifkan akun pengguna (soft delete).
+   * - Mengubah isActive menjadi false
+   * - Mencatat USER_DEACTIVATED ke audit log
+   */
+  async deactivateUser(id: string, actorId?: string): Promise<SafeUser> {
+    const existing = await prisma.user.findUnique({
+      where: { id },
+    });
+    if (!existing) {
+      throw new Error("Pengguna tidak ditemukan.");
+    }
+
+    if (!existing.isActive) {
+      // Akun sudah nonaktif
+      return {
+        id: existing.id,
+        fullName: existing.fullName,
+        email: existing.email,
+        role: existing.role,
+        identifierNumber: existing.identifierNumber,
+        isActive: existing.isActive,
+        createdAt: existing.createdAt,
+      };
+    }
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: { isActive: false },
+    });
+
+    const safeUser: SafeUser = {
+      id: updated.id,
+      fullName: updated.fullName,
+      email: updated.email,
+      role: updated.role,
+      identifierNumber: updated.identifierNumber,
+      isActive: updated.isActive,
+      createdAt: updated.createdAt,
+    };
+
+    // Audit log
+    await auditService.record({
+      actorId: actorId || null,
+      entityType: "user",
+      entityId: id,
+      action: "USER_DEACTIVATED",
+      changes: {
+        field: "isActive",
+        oldValue: true,
+        newValue: false,
+      },
+    });
+
+    return safeUser;
+  }
+}
+
+export const userService = new UserService();
