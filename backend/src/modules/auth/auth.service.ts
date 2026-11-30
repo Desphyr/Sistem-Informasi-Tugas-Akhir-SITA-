@@ -10,6 +10,8 @@ export interface SafeUser {
   fullName: string;
   email: string;
   role: UserRole;
+  identifierNumber?: string | null;
+  isActive?: boolean;
   createdAt: Date;
 }
 
@@ -79,6 +81,10 @@ export class AuthService {
       throw new Error("Email atau kata sandi tidak valid.");
     }
 
+    if (user.isActive === false) {
+      throw new Error("Akun Anda telah dinonaktifkan. Silakan hubungi Administrator.");
+    }
+
     const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
     if (!isPasswordValid) {
       throw new Error("Email atau kata sandi tidak valid.");
@@ -89,6 +95,8 @@ export class AuthService {
       fullName: user.fullName,
       email: user.email,
       role: user.role,
+      identifierNumber: user.identifierNumber,
+      isActive: user.isActive,
       createdAt: user.createdAt,
     };
 
@@ -126,6 +134,8 @@ export class AuthService {
       fullName: user.fullName,
       email: user.email,
       role: user.role,
+      identifierNumber: user.identifierNumber,
+      isActive: user.isActive,
       createdAt: user.createdAt,
     };
   }
