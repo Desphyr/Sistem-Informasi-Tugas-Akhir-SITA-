@@ -1,8 +1,8 @@
 # Sistem Informasi Tugas Akhir (SITA)
 
-Repository foundation for the SITA project. This US-00 setup provides a Node.js
-and TypeScript backend, Prisma ORM, PostgreSQL, Docker Compose, and synthetic
-development seed data.
+Sistem Informasi Tugas Akhir (SITA) provides role-based portals for administrators,
+supervisors, and students. The repository contains a React/TypeScript frontend,
+a Node.js/TypeScript API, Prisma ORM, PostgreSQL, and Docker Compose.
 
 ## Repository structure
 
@@ -15,7 +15,7 @@ is now:
 │   ├── prisma/       # schema, migrations, and seed
 │   └── src/          # API entry point
 ├── docs/             # project documentation
-├── frontend/         # reserved for frontend work
+├── frontend/         # React, TypeScript, and Vite application
 ├── .env.example
 └── docker-compose.yml
 ```
@@ -65,6 +65,26 @@ npm run dev
 
 The API listens on port `3000` by default. Override it with `PORT`.
 
+## Run the frontend
+
+Start the backend using Docker or the instructions above, then open a second
+terminal:
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Vite serves the frontend at <http://localhost:5173> and proxies `/api` and
+`/auth` requests to `http://localhost:3000`. To use another backend origin,
+copy `frontend/.env.example` to `frontend/.env` and set
+`VITE_API_PROXY_TARGET`. `VITE_API_BASE_URL` can be set for deployments where
+the API is exposed at a separate origin. Never put backend secrets in frontend
+environment variables.
+
+Build the static frontend bundle with `npm run build` in `frontend/`.
+
 ## Supabase and Prisma
 
 Supabase provides a PostgreSQL database; the backend accesses it through Prisma,
@@ -80,12 +100,21 @@ keys.
 `npm run db:seed` creates or updates 1 administrator, 3 supervisors, 5 students,
 and 5 supervision assignments. The records use reserved `.example` email
 addresses and contain no real personal data. The seed can be run repeatedly
-without duplicating these users or assignments. It does not create passwords
-or implement authentication.
+without duplicating these users or assignments. The development password is
+`Password123!`; change development credentials before using any shared or
+production environment.
 
-## Initial API
+## API overview
 
 - `GET /health` checks that the API can reach PostgreSQL.
+- `POST /auth/login`, `GET /auth/me`, and `POST /auth/logout` provide JWT
+  authentication.
+- `/api/admin/users` and `/api/admin/supervisions` provide admin user and
+  supervisor-assignment management.
+- `GET /api/audit/logs` provides the read-only, paginated audit log.
+- `GET /api/lecturer/students` and `GET /api/student/supervision` provide
+  role-scoped supervision data.
 
-Authentication and other product features are outside the scope of US-00.
-See [docs/architecture.md](docs/architecture.md) for the initial architecture.
+All protected requests use `Authorization: Bearer <token>`. The API remains the
+authority for authentication, permissions, and academic data isolation.
+See [docs/architecture.md](docs/architecture.md) for the component overview.
