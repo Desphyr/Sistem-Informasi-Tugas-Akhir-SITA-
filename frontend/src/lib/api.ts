@@ -13,9 +13,27 @@ export class ApiError extends Error {
     message: string,
     public readonly status: number,
   ) {
-    super(message);
+    super(sanitizeApiMessage(message));
     this.name = "ApiError";
   }
+}
+
+function sanitizeApiMessage(message: string): string {
+  const normalized = message.trim();
+  const technicalTerms = [
+    "prisma",
+    "database_url",
+    "invocation",
+    "environment variable",
+    "stack trace",
+    "node_modules",
+    "src/modules",
+  ];
+  const lowerMessage = normalized.toLowerCase();
+  if (technicalTerms.some((term) => lowerMessage.includes(term))) {
+    return "Server tidak dapat memproses permintaan saat ini. Periksa koneksi backend dan database.";
+  }
+  return normalized || "Permintaan gagal.";
 }
 
 export function getAccessToken(): string | null {
