@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ErrorBanner, EmptyState, LoadingState, SuccessBanner } from "../components/Feedback";
 import { apiRequest, jsonBody, requireData } from "../lib/api";
 import type { Pagination, User, UserListResponse, UserRole } from "../types";
@@ -29,10 +30,12 @@ const emptyDraft: UserDraft = {
 };
 
 export function UserManagementPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const querySearch = searchParams.get("search") || "";
   const [users, setUsers] = useState<User[]>([]);
   const [pagination, setPagination] = useState<Pagination>({ total: 0, limit: PAGE_SIZE, offset: 0 });
-  const [search, setSearch] = useState("");
-  const [appliedSearch, setAppliedSearch] = useState("");
+  const [search, setSearch] = useState(querySearch);
+  const [appliedSearch, setAppliedSearch] = useState(querySearch);
   const [role, setRole] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
   const [offset, setOffset] = useState(0);
@@ -40,6 +43,12 @@ export function UserManagementPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [dialog, setDialog] = useState<User | "new" | null>(null);
+
+  useEffect(() => {
+    setSearch(querySearch);
+    setAppliedSearch(querySearch);
+    setOffset(0);
+  }, [querySearch]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -66,6 +75,8 @@ export function UserManagementPage() {
     event.preventDefault();
     setOffset(0);
     setAppliedSearch(search);
+    if (search.trim()) setSearchParams({ search: search.trim() });
+    else setSearchParams({});
   }
 
   async function deactivate(user: User) {
