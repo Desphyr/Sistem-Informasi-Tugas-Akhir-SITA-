@@ -458,5 +458,109 @@ describe("US-04: Pendaftaran & Manajemen Akun Pengguna", () => {
         (prisma.user as unknown as Record<string, unknown>).findUnique = originalFindUnique;
       }
     });
+
+    it("harus menolak penonaktifan Administrator default (DELETE /api/admin/users/:id)", async () => {
+      const defaultAdminId = "10000000-0000-0000-0000-000000000099";
+      const defaultAdminRecord = {
+        id: defaultAdminId,
+        fullName: "Admin SITA",
+        email: "admin@sita.example",
+        role: UserRole.ADMIN,
+        identifierNumber: "ADM-001",
+        isActive: true,
+        createdAt: new Date(),
+      };
+
+      const originalFindUnique = prisma.user.findUnique.bind(prisma.user);
+      (prisma.user as unknown as Record<string, unknown>).findUnique = async (args: { where: { id?: string } }) => {
+        if (args.where.id === adminUser.id) return { isActive: true };
+        if (args.where.id === defaultAdminId) return defaultAdminRecord;
+        return null;
+      };
+
+      try {
+        const { status, body } = await fetchJson(`${baseUrl}/api/admin/users/${defaultAdminId}`, {
+          method: "DELETE",
+          headers: makeAuthHeaders(adminToken),
+        });
+
+        assert.equal(status, 403);
+        assert.match(String(body.message), /Administrator default tidak dapat dinonaktifkan/i);
+      } finally {
+        (prisma.user as unknown as Record<string, unknown>).findUnique = originalFindUnique;
+      }
+    });
+
+    it("harus menolak perubahan role atau isActive=false pada Administrator default (PATCH)", async () => {
+      const defaultAdminId = "10000000-0000-0000-0000-000000000099";
+      const defaultAdminRecord = {
+        id: defaultAdminId,
+        fullName: "Admin SITA",
+        email: "admin@sita.example",
+        role: UserRole.ADMIN,
+        identifierNumber: "ADM-001",
+        isActive: true,
+        createdAt: new Date(),
+      };
+
+      const originalFindUnique = prisma.user.findUnique.bind(prisma.user);
+      (prisma.user as unknown as Record<string, unknown>).findUnique = async (args: { where: { id?: string } }) => {
+        if (args.where.id === adminUser.id) return { isActive: true };
+        if (args.where.id === defaultAdminId) return defaultAdminRecord;
+        return null;
+      };
+
+      try {
+        const deactivateAttempt = await fetchJson(`${baseUrl}/api/admin/users/${defaultAdminId}`, {
+          method: "PATCH",
+          headers: makeAuthHeaders(adminToken),
+          body: JSON.stringify({ isActive: false }),
+        });
+        assert.equal(deactivateAttempt.status, 403);
+        assert.match(String(deactivateAttempt.body.message), /Administrator default tidak dapat dinonaktifkan/i);
+
+        const roleAttempt = await fetchJson(`${baseUrl}/api/admin/users/${defaultAdminId}`, {
+          method: "PATCH",
+          headers: makeAuthHeaders(adminToken),
+          body: JSON.stringify({ role: UserRole.STUDENT }),
+        });
+        assert.equal(roleAttempt.status, 403);
+        assert.match(String(roleAttempt.body.message), /Role Administrator default tidak dapat diubah/i);
+      } finally {
+        (prisma.user as unknown as Record<string, unknown>).findUnique = originalFindUnique;
+      }
+    });
+
+    it("harus menolak penonaktifan akun sendiri yang sedang login (DELETE /api/admin/users/:id)", async () => {
+      const secondaryAdminId = "10000000-0000-0000-0000-000000000088";
+      const secondaryAdmin: SafeUser = {
+        id: secondaryAdminId,
+        fullName: "Admin Kedua",
+        email: "admin.kedua@sita.test",
+        role: UserRole.ADMIN,
+        identifierNumber: "ADM-002",
+        isActive: true,
+        createdAt: new Date(),
+      };
+      const secondaryToken = authService.generateToken(secondaryAdmin).token;
+
+      const originalFindUnique = prisma.user.findUnique.bind(prisma.user);
+      (prisma.user as unknown as Record<string, unknown>).findUnique = async (args: { where: { id?: string } }) => {
+        if (args.where.id === secondaryAdminId) return secondaryAdmin;
+        return null;
+      };
+
+      try {
+        const { status, body } = await fetchJson(`${baseUrl}/api/admin/users/${secondaryAdminId}`, {
+          method: "DELETE",
+          headers: makeAuthHeaders(secondaryToken),
+        });
+
+        assert.equal(status, 403);
+        assert.match(String(body.message), /menonaktifkan akun Anda sendiri/i);
+      } finally {
+        (prisma.user as unknown as Record<string, unknown>).findUnique = originalFindUnique;
+      }
+    });
   });
 });

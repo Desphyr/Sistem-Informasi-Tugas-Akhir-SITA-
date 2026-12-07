@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useSession } from "../auth/SessionContext";
 import { ErrorBanner, EmptyState, LoadingState, SuccessBanner } from "../components/Feedback";
 import { apiRequest, jsonBody, requireData } from "../lib/api";
 import type { Pagination, User, UserListResponse, UserRole } from "../types";
+
+function isProtectedDefaultAdmin(user: User): boolean {
+  return (
+    user.role === "ADMIN" &&
+    (user.email.trim().toLowerCase() === "admin@sita.example" ||
+      user.identifierNumber?.trim().toUpperCase() === "ADM-001")
+  );
+}
 
 const PAGE_SIZE = 20;
 const roleLabels: Record<UserRole, string> = {
@@ -30,6 +39,7 @@ const emptyDraft: UserDraft = {
 };
 
 export function UserManagementPage() {
+  const { user: currentUser } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const querySearch = searchParams.get("search") || "";
   const [users, setUsers] = useState<User[]>([]);
@@ -190,8 +200,11 @@ export function UserManagementPage() {
                       <td>
                         <div className="row-actions">
                           <button className="text-button" type="button" onClick={() => { setError(""); setDialog(user); }}>Edit</button>
-                          {user.isActive !== false && (
+                          {user.isActive !== false && !isProtectedDefaultAdmin(user) && user.id !== currentUser?.id && (
                             <button className="text-button text-danger" type="button" onClick={() => void deactivate(user)}>Nonaktifkan</button>
+                          )}
+                          {(isProtectedDefaultAdmin(user) || user.id === currentUser?.id) && (
+                            <span className="muted">{isProtectedDefaultAdmin(user) ? "Admin utama" : "Akun Anda"}</span>
                           )}
                         </div>
                       </td>
@@ -214,6 +227,7 @@ export function UserManagementPage() {
       {dialog && (
         <UserDialog
           user={dialog === "new" ? null : dialog}
+          currentUserId={currentUser?.id}
           error={error}
           onClose={() => setDialog(null)}
           onSave={saveUser}
@@ -225,15 +239,18 @@ export function UserManagementPage() {
 
 function UserDialog({
   user,
+  currentUserId,
   error,
   onClose,
   onSave,
 }: {
   user: User | null;
+  currentUserId?: string;
   error: string;
   onClose: () => void;
   onSave: (draft: UserDraft) => Promise<void>;
 }) {
+  const isProtected = Boolean(user && (isProtectedDefaultAdmin(user) || user.id === currentUserId));
   const [draft, setDraft] = useState<UserDraft>(user ? {
     fullName: user.fullName,
     email: user.email,
@@ -267,7 +284,7 @@ function UserDialog({
           <label className="field"><span>Email</span><input type="email" required value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} /></label>
           <div className="form-row">
             <label className="field"><span>Role</span>
-              <select value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value as UserRole })}>
+              <select disabled={isProtected} value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value as UserRole })}>
                 <option value="ADMIN">Admin</option><option value="SUPERVISOR">Dosen</option><option value="STUDENT">Mahasiswa</option>
               </select>
             </label>
@@ -281,8 +298,18 @@ function UserDialog({
           )}
           {user && (
             <label className="checkbox-field">
-              <input type="checkbox" checked={draft.isActive} onChange={(event) => setDraft({ ...draft, isActive: event.target.checked })} />
-              Akun aktif
+              <input
+                type="checkbox"
+                checked={draft.isActive}
+                disabled={isProtected}
+                onChange={(event) => setDraft({ ...draft, isActive: event.target.checked })}
+              />
+              <span>
+                Akun aktif
+                {isProtected && (
+                  <small className="muted"> (Admin utama / akun aktif saat ini tidak dapat dinonaktifkan)</small>
+                )}
+              </span>
             </label>
           )}
           <div className="modal-actions">

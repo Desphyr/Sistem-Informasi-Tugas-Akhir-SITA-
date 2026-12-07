@@ -12,6 +12,28 @@ export interface ListUsersFilter {
   offset?: number;
 }
 
+export class ProtectedAccountError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProtectedAccountError";
+  }
+}
+
+const DEFAULT_ADMIN_EMAIL = "admin@sita.example";
+const DEFAULT_ADMIN_IDENTIFIER = "ADM-001";
+
+function isDefaultAdminUser(user: {
+  email: string;
+  identifierNumber?: string | null;
+  role: UserRole;
+}): boolean {
+  return (
+    user.role === UserRole.ADMIN &&
+    (user.email.trim().toLowerCase() === DEFAULT_ADMIN_EMAIL ||
+      user.identifierNumber?.trim().toUpperCase() === DEFAULT_ADMIN_IDENTIFIER)
+  );
+}
+
 export class UserService {
   /**
    * Membuat akun pengguna baru oleh Admin.
@@ -160,6 +182,24 @@ export class UserService {
       throw new Error("Pengguna tidak ditemukan.");
     }
 
+    if (isDefaultAdminUser(existing)) {
+      if (input.isActive === false) {
+        throw new ProtectedAccountError("Akun Administrator default tidak dapat dinonaktifkan.");
+      }
+      if (input.role !== undefined && input.role !== UserRole.ADMIN) {
+        throw new ProtectedAccountError("Role Administrator default tidak dapat diubah.");
+      }
+    }
+
+    if (actorId && actorId === id) {
+      if (input.isActive === false) {
+        throw new ProtectedAccountError("Anda tidak dapat menonaktifkan akun Anda sendiri yang sedang digunakan.");
+      }
+      if (input.role !== undefined && input.role !== existing.role) {
+        throw new ProtectedAccountError("Anda tidak dapat mengubah role akun Anda sendiri.");
+      }
+    }
+
     if (input.email && input.email !== existing.email) {
       const emailConflict = await prisma.user.findUnique({
         where: { email: input.email },
@@ -260,6 +300,14 @@ export class UserService {
     });
     if (!existing) {
       throw new Error("Pengguna tidak ditemukan.");
+    }
+
+    if (isDefaultAdminUser(existing)) {
+      throw new ProtectedAccountError("Akun Administrator default tidak dapat dinonaktifkan.");
+    }
+
+    if (actorId && actorId === id) {
+      throw new ProtectedAccountError("Anda tidak dapat menonaktifkan akun Anda sendiri yang sedang digunakan.");
     }
 
     if (!existing.isActive) {

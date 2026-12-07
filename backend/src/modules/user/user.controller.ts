@@ -10,7 +10,7 @@ import {
   sendJson,
 } from "../../utils/response.js";
 import { Permission } from "../authorization/permissions.js";
-import { userService } from "./user.service.js";
+import { ProtectedAccountError, userService } from "./user.service.js";
 import {
   validateCreateUserInput,
   validateUpdateUserInput,
@@ -217,23 +217,36 @@ export class UserController {
         });
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Gagal memperbarui pengguna.";
+        const isProtected = err instanceof ProtectedAccountError;
         const isNotFound = message.includes("tidak ditemukan");
         const isConflict = message.includes("sudah digunakan");
         const isUuidErr = isInvalidUuidPrismaError(err);
         const isDbDown = isDatabaseUnavailableError(err);
 
-        const status = isUuidErr ? 400 : isNotFound ? 404 : isConflict ? 409 : isDbDown ? 503 : 500;
+        const status = isUuidErr
+          ? 400
+          : isProtected
+            ? 403
+            : isNotFound
+              ? 404
+              : isConflict
+                ? 409
+                : isDbDown
+                  ? 503
+                  : 500;
         sendJson(response, status, {
           statusCode: status,
           error: isUuidErr
             ? "Bad Request"
-            : isNotFound
-              ? "Not Found"
-              : isConflict
-                ? "Conflict"
-                : isDbDown
-                  ? "Service Unavailable"
-                  : "Internal Server Error",
+            : isProtected
+              ? "Forbidden"
+              : isNotFound
+                ? "Not Found"
+                : isConflict
+                  ? "Conflict"
+                  : isDbDown
+                    ? "Service Unavailable"
+                    : "Internal Server Error",
           message: isUuidErr ? "Format ID pengguna tidak valid." : message,
         });
       }
@@ -277,19 +290,22 @@ export class UserController {
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Gagal menonaktifkan pengguna.";
+      const isProtected = err instanceof ProtectedAccountError;
       const isNotFound = message.includes("tidak ditemukan");
       const isUuidErr = isInvalidUuidPrismaError(err);
       const isDbDown = isDatabaseUnavailableError(err);
-      const status = isUuidErr ? 400 : isNotFound ? 404 : isDbDown ? 503 : 500;
+      const status = isUuidErr ? 400 : isProtected ? 403 : isNotFound ? 404 : isDbDown ? 503 : 500;
       sendJson(response, status, {
         statusCode: status,
         error: isUuidErr
           ? "Bad Request"
-          : isNotFound
-            ? "Not Found"
-            : isDbDown
-              ? "Service Unavailable"
-              : "Internal Server Error",
+          : isProtected
+            ? "Forbidden"
+            : isNotFound
+              ? "Not Found"
+              : isDbDown
+                ? "Service Unavailable"
+                : "Internal Server Error",
         message: isUuidErr ? "Format ID pengguna tidak valid." : message,
       });
     }
