@@ -65,10 +65,14 @@ export class UserService {
       entityId: user.id,
       action: "USER_CREATED",
       changes: {
-        fullName: user.fullName,
-        email: user.email,
-        role: user.role,
-        identifierNumber: user.identifierNumber,
+        field: "account",
+        oldValue: null,
+        newValue: {
+          fullName: user.fullName,
+          email: user.email,
+          role: user.role,
+          identifierNumber: user.identifierNumber,
+        },
       },
     });
 
@@ -195,6 +199,40 @@ export class UserService {
       createdAt: updated.createdAt,
     };
 
+    if (input.isActive !== undefined) {
+      authService.markUserActiveState(id, updated.isActive);
+    }
+
+    const changedFields: string[] = [];
+    const oldValue: Record<string, unknown> = {};
+    const newValue: Record<string, unknown> = {};
+
+    if (input.fullName !== undefined) {
+      changedFields.push("fullName");
+      oldValue.fullName = existing.fullName;
+      newValue.fullName = updated.fullName;
+    }
+    if (input.email !== undefined) {
+      changedFields.push("email");
+      oldValue.email = existing.email;
+      newValue.email = updated.email;
+    }
+    if (input.role !== undefined) {
+      changedFields.push("role");
+      oldValue.role = existing.role;
+      newValue.role = updated.role;
+    }
+    if (input.identifierNumber !== undefined) {
+      changedFields.push("identifierNumber");
+      oldValue.identifierNumber = existing.identifierNumber;
+      newValue.identifierNumber = updated.identifierNumber;
+    }
+    if (input.isActive !== undefined) {
+      changedFields.push("isActive");
+      oldValue.isActive = existing.isActive;
+      newValue.isActive = updated.isActive;
+    }
+
     // Audit log
     await auditService.record({
       actorId: actorId || null,
@@ -202,11 +240,9 @@ export class UserService {
       entityId: id,
       action: "USER_UPDATED",
       changes: {
-        ...(input.fullName !== undefined ? { fullName: { old: existing.fullName, new: updated.fullName } } : {}),
-        ...(input.email !== undefined ? { email: { old: existing.email, new: updated.email } } : {}),
-        ...(input.role !== undefined ? { role: { old: existing.role, new: updated.role } } : {}),
-        ...(input.identifierNumber !== undefined ? { identifierNumber: { old: existing.identifierNumber, new: updated.identifierNumber } } : {}),
-        ...(input.isActive !== undefined ? { isActive: { old: existing.isActive, new: updated.isActive } } : {}),
+        field: changedFields.join(", "),
+        oldValue,
+        newValue,
       },
     });
 
@@ -227,6 +263,7 @@ export class UserService {
     }
 
     if (!existing.isActive) {
+      authService.markUserActiveState(id, false);
       // Akun sudah nonaktif
       return {
         id: existing.id,
@@ -243,6 +280,8 @@ export class UserService {
       where: { id },
       data: { isActive: false },
     });
+
+    authService.markUserActiveState(id, false);
 
     const safeUser: SafeUser = {
       id: updated.id,

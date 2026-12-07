@@ -38,12 +38,48 @@ export interface TokenPayload {
 const DUMMY_HASH = "$2a$10$abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ12";
 
 export class AuthService {
+  private readonly revokedTokens = new Map<string, number>();
+  private readonly deactivatedUserIds = new Set<string>();
+
   async hashPassword(password: string): Promise<string> {
     return bcrypt.hash(password, 10);
   }
 
   async comparePassword(password: string, hash: string): Promise<boolean> {
     return bcrypt.compare(password, hash);
+  }
+
+  revokeToken(token: string): void {
+    const decoded = jwt.decode(token) as { exp?: number } | null;
+    const expiresAtMs = decoded?.exp ? decoded.exp * 1000 : Date.now() + 24 * 60 * 60 * 1000;
+    this.revokedTokens.set(token, expiresAtMs);
+    this.pruneRevokedTokens();
+  }
+
+  isTokenRevoked(token: string): boolean {
+    this.pruneRevokedTokens();
+    return this.revokedTokens.has(token);
+  }
+
+  private pruneRevokedTokens(): void {
+    const now = Date.now();
+    for (const [storedToken, expMs] of this.revokedTokens.entries()) {
+      if (expMs <= now) {
+        this.revokedTokens.delete(storedToken);
+      }
+    }
+  }
+
+  markUserActiveState(userId: string, isActive: boolean): void {
+    if (isActive) {
+      this.deactivatedUserIds.delete(userId);
+    } else {
+      this.deactivatedUserIds.add(userId);
+    }
+  }
+
+  isUserMarkedDeactivated(userId: string): boolean {
+    return this.deactivatedUserIds.has(userId);
   }
 
   generateToken(user: SafeUser): AuthTokens {
@@ -65,14 +101,20 @@ export class AuthService {
   }
 
   verifyToken(token: string): TokenPayload {
+    if (this.isTokenRevoked(token)) {
+      const revokedError = new Error("Sesi login telah diakhiri. Silakan login kembali.");
+      revokedError.name = "TokenRevokedError";
+      throw revokedError;
+    }
     return jwt.verify(token, config.jwtSecret) as TokenPayload;
   }
 
-  async authenticateUser(email: string, password: string): Promise<LoginResult> {
-    const normalizedEmail = email.trim().toLowerCase();
+  async authenticateUser(identifierOrEmail: string, password: string): Promise<LoginResult> {
+    const trimmed = identifierOrEmail.trim();
+    const isEmail = trimmed.includes("@");
 
     const user = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
+      where: isEmail ? { email: trimmed.toLowerCase() } : { identifierNumber: trimmed },
     });
 
     if (!user || !user.passwordHash) {
@@ -110,6 +152,8 @@ export class AuthService {
       action: "LOGIN",
       changes: {
         field: "session",
+        oldValue: null,
+        newValue: "AUTHENTICATED",
         description: "Pengguna berhasil login",
       },
     });

@@ -218,25 +218,37 @@ describe("US-02: Role-Based Access Control (RBAC) & Data Isolation Tests", () =>
     });
 
     it("should allow Lecturer to access Lecturer endpoint (200 OK)", async () => {
-      const res = await fetch(`${baseUrl}/api/lecturer/students`, {
-        headers: { Authorization: `Bearer ${lecturerTokenA}` },
-      });
-      const body = await res.json();
-      assert.strictEqual(res.status, 200);
-      assert.strictEqual(body.statusCode, 200);
-      assert.strictEqual(body.data?.scope, "SUPERVISOR");
-      assert.strictEqual(body.data?.supervisorId, lecturerUserA.id);
+      const origFindMany = prisma.supervision.findMany;
+      (prisma.supervision as any).findMany = async () => [];
+      try {
+        const res = await fetch(`${baseUrl}/api/lecturer/students`, {
+          headers: { Authorization: `Bearer ${lecturerTokenA}` },
+        });
+        const body = await res.json();
+        assert.strictEqual(res.status, 200);
+        assert.strictEqual(body.statusCode, 200);
+        assert.strictEqual(body.data?.scope, "SUPERVISOR");
+        assert.strictEqual(body.data?.supervisorId, lecturerUserA.id);
+      } finally {
+        (prisma.supervision as any).findMany = origFindMany;
+      }
     });
 
     it("should allow Student to access Student endpoint (200 OK)", async () => {
-      const res = await fetch(`${baseUrl}/api/student/supervision`, {
-        headers: { Authorization: `Bearer ${studentTokenA}` },
-      });
-      const body = await res.json();
-      assert.strictEqual(res.status, 200);
-      assert.strictEqual(body.statusCode, 200);
-      assert.strictEqual(body.data?.scope, "STUDENT");
-      assert.strictEqual(body.data?.studentId, studentUserA.id);
+      const origFindUnique = prisma.supervision.findUnique;
+      (prisma.supervision as any).findUnique = async () => null;
+      try {
+        const res = await fetch(`${baseUrl}/api/student/supervision`, {
+          headers: { Authorization: `Bearer ${studentTokenA}` },
+        });
+        const body = await res.json();
+        assert.strictEqual(res.status, 200);
+        assert.strictEqual(body.statusCode, 200);
+        assert.strictEqual(body.data?.scope, "STUDENT");
+        assert.strictEqual(body.data?.studentId, studentUserA.id);
+      } finally {
+        (prisma.supervision as any).findUnique = origFindUnique;
+      }
     });
 
     it("should ignore tampered client headers or body attempting to elevate role", async () => {
@@ -311,7 +323,7 @@ describe("US-02: Role-Based Access Control (RBAC) & Data Isolation Tests", () =>
 
   describe("4. Academic Data Isolation Tests (NFR-01)", () => {
     const supervisionA = {
-      id: "supervision-uuid-001",
+      id: "30000000-0000-0000-0000-000000000001",
       studentId: studentUserA.id,
       supervisorId: lecturerUserA.id,
       startedAt: new Date("2026-01-01T00:00:00Z"),

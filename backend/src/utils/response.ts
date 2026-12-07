@@ -7,6 +7,43 @@ export interface ApiResponse<T = unknown> {
   data?: T;
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: string): boolean {
+  return UUID_REGEX.test(value.trim());
+}
+
+export function isDatabaseUnavailableError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+
+  const errObj = error as { name?: string; code?: string; message?: string };
+  if (errObj.name === "PrismaClientInitializationError") {
+    return true;
+  }
+
+  if (errObj.code && ["P1001", "P1002", "P1008", "P1017"].includes(errObj.code)) {
+    return true;
+  }
+
+  const msg = (errObj.message || "").toLowerCase();
+  return (
+    msg.includes("can't reach database") ||
+    msg.includes("database_url") ||
+    msg.includes("connection refused") ||
+    msg.includes("econnrefused")
+  );
+}
+
+export function isInvalidUuidPrismaError(error: unknown): boolean {
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const errObj = error as { code?: string };
+  return errObj.code === "P2023";
+}
+
 export function sendJson<T>(
   response: ServerResponse,
   statusCode: number,

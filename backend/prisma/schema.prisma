@@ -89,6 +89,8 @@ model Session {
   supervisionId String         @db.Uuid
   scheduledAt   DateTime
   status        SessionStatus  @default(SCHEDULED)
+  logbookNotes  String?        @map("logbook_notes")
+  isVerified    Boolean        @default(false) @map("is_verified")
   createdAt     DateTime       @default(now())
   supervision   Supervision    @relation(fields: [supervisionId], references: [id], onDelete: Cascade)
   revisionItems RevisionItem[]
@@ -96,6 +98,18 @@ model Session {
 
   @@index([supervisionId, scheduledAt])
   @@map("sessions")
+}
+
+model SupervisionParameter {
+  id                  String   @id @default(uuid()) @db.Uuid
+  key                 String   @unique @default("DEFAULT")
+  minVerifiedSessions Int      @default(8) @map("min_verified_sessions")
+  requireLogbookNotes Boolean  @default(true) @map("require_logbook_notes")
+  updatedById         String?  @db.Uuid @map("updated_by_id")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("supervision_parameters")
 }
 
 model RevisionItem {

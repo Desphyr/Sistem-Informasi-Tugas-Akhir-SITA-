@@ -2,7 +2,13 @@ import type { ServerResponse } from "node:http";
 import { UserRole } from "@prisma/client";
 import type { AuthenticatedRequest } from "../../middleware/auth.middleware.js";
 import { requirePermission } from "../../middleware/auth.middleware.js";
-import { parseJsonBody, sendJson } from "../../utils/response.js";
+import {
+  isDatabaseUnavailableError,
+  isInvalidUuidPrismaError,
+  isValidUuid,
+  parseJsonBody,
+  sendJson,
+} from "../../utils/response.js";
 import { Permission } from "../authorization/permissions.js";
 import { userService } from "./user.service.js";
 import {
@@ -129,6 +135,15 @@ export class UserController {
     const payload = await checkPermission(request, response);
     if (!payload) return;
 
+    if (!isValidUuid(userId)) {
+      sendJson(response, 400, {
+        statusCode: 400,
+        error: "Bad Request",
+        message: "Format ID pengguna tidak valid (harus berupa UUID).",
+      });
+      return;
+    }
+
     try {
       const user = await userService.getUserById(userId);
       if (!user) {
@@ -147,10 +162,13 @@ export class UserController {
       });
     } catch (err: unknown) {
       console.error("[UserController] Gagal mengambil pengguna:", err);
-      sendJson(response, 500, {
-        statusCode: 500,
-        error: "Internal Server Error",
-        message: "Terjadi kesalahan pada server.",
+      const isUuidErr = isInvalidUuidPrismaError(err);
+      const isDbDown = isDatabaseUnavailableError(err);
+      const status = isUuidErr ? 400 : isDbDown ? 503 : 500;
+      sendJson(response, status, {
+        statusCode: status,
+        error: isUuidErr ? "Bad Request" : isDbDown ? "Service Unavailable" : "Internal Server Error",
+        message: isUuidErr ? "Format ID pengguna tidak valid." : "Terjadi kesalahan pada server.",
       });
     }
   }
@@ -167,6 +185,15 @@ export class UserController {
     const checkPermission = requirePermission(Permission.MANAGE_USERS);
     const payload = await checkPermission(request, response);
     if (!payload) return;
+
+    if (!isValidUuid(userId)) {
+      sendJson(response, 400, {
+        statusCode: 400,
+        error: "Bad Request",
+        message: "Format ID pengguna tidak valid (harus berupa UUID).",
+      });
+      return;
+    }
 
     try {
       const body = await parseJsonBody(request);
@@ -192,12 +219,22 @@ export class UserController {
         const message = err instanceof Error ? err.message : "Gagal memperbarui pengguna.";
         const isNotFound = message.includes("tidak ditemukan");
         const isConflict = message.includes("sudah digunakan");
+        const isUuidErr = isInvalidUuidPrismaError(err);
+        const isDbDown = isDatabaseUnavailableError(err);
 
-        const status = isNotFound ? 404 : isConflict ? 409 : 500;
+        const status = isUuidErr ? 400 : isNotFound ? 404 : isConflict ? 409 : isDbDown ? 503 : 500;
         sendJson(response, status, {
           statusCode: status,
-          error: isNotFound ? "Not Found" : isConflict ? "Conflict" : "Internal Server Error",
-          message,
+          error: isUuidErr
+            ? "Bad Request"
+            : isNotFound
+              ? "Not Found"
+              : isConflict
+                ? "Conflict"
+                : isDbDown
+                  ? "Service Unavailable"
+                  : "Internal Server Error",
+          message: isUuidErr ? "Format ID pengguna tidak valid." : message,
         });
       }
     } catch (parseError: unknown) {
@@ -222,6 +259,15 @@ export class UserController {
     const payload = await checkPermission(request, response);
     if (!payload) return;
 
+    if (!isValidUuid(userId)) {
+      sendJson(response, 400, {
+        statusCode: 400,
+        error: "Bad Request",
+        message: "Format ID pengguna tidak valid (harus berupa UUID).",
+      });
+      return;
+    }
+
     try {
       const deactivated = await userService.deactivateUser(userId, payload.sub);
       sendJson(response, 200, {
@@ -232,10 +278,19 @@ export class UserController {
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Gagal menonaktifkan pengguna.";
       const isNotFound = message.includes("tidak ditemukan");
-      sendJson(response, isNotFound ? 404 : 500, {
-        statusCode: isNotFound ? 404 : 500,
-        error: isNotFound ? "Not Found" : "Internal Server Error",
-        message,
+      const isUuidErr = isInvalidUuidPrismaError(err);
+      const isDbDown = isDatabaseUnavailableError(err);
+      const status = isUuidErr ? 400 : isNotFound ? 404 : isDbDown ? 503 : 500;
+      sendJson(response, status, {
+        statusCode: status,
+        error: isUuidErr
+          ? "Bad Request"
+          : isNotFound
+            ? "Not Found"
+            : isDbDown
+              ? "Service Unavailable"
+              : "Internal Server Error",
+        message: isUuidErr ? "Format ID pengguna tidak valid." : message,
       });
     }
   }

@@ -447,3 +447,29 @@ tbody tr:hover { background: #fcfdff; }
   .search-form .button { flex: 1; }
   .filter-group { flex-direction: column; }
 }
+
+.student-dashboard-stack { display: flex; flex-direction: column; gap: 18px; }
+.compliance-body { display: flex; flex-direction: column; gap: 18px; padding: 22px 21px; }
+.compliance-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.compliance-metrics > div { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid #edf0f4; border-radius: 9px; background: #fbfcfe; }
+.compliance-metrics strong { color: #35495f; font-size: 14px; }
+.compliance-progress-wrap { display: flex; flex-direction: column; gap: 8px; }
+.compliance-progress-header { display: flex; align-items: center; justify-content: space-between; color: #52667b; font-size: 11px; }
+.compliance-progress-track { width: 100%; height: 9px; overflow: hidden; border-radius: 999px; background: #edf0f4; }
+.compliance-progress-fill { height: 100%; border-radius: 999px; background: #d9822b; transition: width .25s ease; }
+.compliance-progress-fill.ok { background: #1e9e63; }
+.compliance-reasons { margin: 0; padding-left: 18px; color: #8c5319; font-size: 11px; line-height: 1.6; }
+.compliance-pill-ok { background: #eaf8f1; color: #16794b; }
+.compliance-pill-ok i { background: #1e9e63; }
+.compliance-pill-warn { background: #fff4e5; color: #9a5b13; }
+.compliance-pill-warn i { background: #d9822b; }
+.supervision-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.parameter-card { margin-bottom: 18px; }
+.parameter-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; padding: 0 21px 21px; }
+.parameter-form .field { min-width: 240px; flex: 0 1 280px; }
+.icon-green { background: #eaf8f1; color: #16794b; }
+.icon-amber { background: #fff4e5; color: #9a5b13; }
+
+@media (max-width: 760px) {
+  .compliance-metrics { grid-template-columns: 1fr; }
+}

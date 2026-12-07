@@ -59,18 +59,18 @@ export function LoginPage() {
           <div className="mobile-login-brand"><span className="brand-mark">S</span><strong>SITA</strong></div>
           <span className="eyebrow">SELAMAT DATANG KEMBALI</span>
           <h2>Masuk ke akun Anda</h2>
-          <p className="muted login-intro">Gunakan email dan kata sandi yang terdaftar untuk melanjutkan.</p>
+          <p className="muted login-intro">Gunakan email atau NIM/NIP dan kata sandi yang terdaftar untuk melanjutkan.</p>
           {(error || notice) && <ErrorBanner>{error || notice}</ErrorBanner>}
           <form className="form-stack" onSubmit={handleSubmit}>
             <label className="field">
-              <span>Email</span>
+              <span>Email atau NIM/NIP</span>
               <input
                 autoComplete="username"
                 autoFocus
-                type="email"
+                type="text"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="nama@universitas.ac.id"
+                placeholder="nama@universitas.ac.id atau NIM/NIP"
                 required
               />
             </label>

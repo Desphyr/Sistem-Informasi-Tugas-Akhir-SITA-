@@ -28,7 +28,37 @@ export async function handleSupervisionRoutes(
     return true;
   }
 
-  // 3. PATCH /api/admin/supervisions/:id/title (Pembaruan judul tugas akhir)
+  // 3. GET /api/admin/supervisions/compliance (Validasi parameter wajib bimbingan - US-06)
+  if (
+    method === "GET" &&
+    (path === "/api/admin/supervisions/compliance" || path === "/admin/supervisions/compliance")
+  ) {
+    await supervisionController.getComplianceReport(authReq, response);
+    return true;
+  }
+
+  // 4. GET /api/supervision-parameters atau /api/admin/supervision-parameters (US-06)
+  if (
+    method === "GET" &&
+    (path === "/api/supervision-parameters" ||
+      path === "/supervision-parameters" ||
+      path === "/api/admin/supervision-parameters" ||
+      path === "/admin/supervision-parameters")
+  ) {
+    await supervisionController.getSupervisionParameter(authReq, response);
+    return true;
+  }
+
+  // 5. PATCH /api/admin/supervision-parameters (Pengaturan parameter minimal bimbingan - US-06)
+  if (
+    method === "PATCH" &&
+    (path === "/api/admin/supervision-parameters" || path === "/admin/supervision-parameters")
+  ) {
+    await supervisionController.updateSupervisionParameter(authReq, response);
+    return true;
+  }
+
+  // 6. PATCH /api/admin/supervisions/:id/title (Pembaruan judul tugas akhir)
   const updateTitleMatch = path.match(/^(?:\/api)?\/admin\/supervisions\/([a-zA-Z0-9_-]+)\/title$/);
   if (method === "PATCH" && updateTitleMatch) {
     const supervisionId = updateTitleMatch[1] as string;
@@ -36,19 +66,19 @@ export async function handleSupervisionRoutes(
     return true;
   }
 
-  // 4. GET /api/student/supervision (Portal Mahasiswa melihat bimbingan miliknya)
+  // 7. GET /api/student/supervision (Portal Mahasiswa melihat bimbingan & kelayakan miliknya)
   if (method === "GET" && (path === "/api/student/supervision" || path === "/student/supervision")) {
     await supervisionController.getMyStudentSupervision(authReq, response);
     return true;
   }
 
-  // 5. GET /api/lecturer/students (Portal Dosen melihat mahasiswa bimbingannya)
+  // 8. GET /api/lecturer/students (Portal Dosen melihat mahasiswa bimbingan & kelayakan)
   if (method === "GET" && (path === "/api/lecturer/students" || path === "/lecturer/students")) {
     await supervisionController.getMyLecturerStudents(authReq, response);
     return true;
   }
 
-  // 6. GET /api/supervisions/:id (Pemeriksaan detail bimbingan dengan isolasi data NFR-01)
+  // 9. GET /api/supervisions/:id (Pemeriksaan detail bimbingan dengan isolasi data NFR-01)
   const supervisionDetailMatch = path.match(/^(?:\/api)?\/supervisions\/([a-zA-Z0-9_-]+)$/);
   if (method === "GET" && supervisionDetailMatch) {
     const supervisionId = supervisionDetailMatch[1] as string;

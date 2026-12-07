@@ -323,8 +323,9 @@ describe("US-04: Pendaftaran & Manajemen Akun Pengguna", () => {
   // =========================================================================
   describe("4. Pembaruan dan Penonaktifan Akun (PATCH & DELETE)", () => {
     it("harus dapat memperbarui profil pengguna (PATCH /api/admin/users/:id)", async () => {
+      const targetUserId = "10000000-0000-0000-0000-000000000011";
       const existingUser = {
-        id: "edit-user-01",
+        id: targetUserId,
         fullName: "Nama Lama",
         email: "lama@sita.test",
         role: UserRole.STUDENT,
@@ -345,7 +346,7 @@ describe("US-04: Pendaftaran & Manajemen Akun Pengguna", () => {
       let capturedAudit: Record<string, unknown> | null = null;
 
       (prisma.user as unknown as Record<string, unknown>).findUnique = async (args: { where: { id?: string } }) => {
-        if (args.where.id === "edit-user-01") return existingUser;
+        if (args.where.id === targetUserId) return existingUser;
         return null;
       };
       (prisma.user as unknown as Record<string, unknown>).update = async () => updatedUser;
@@ -355,7 +356,7 @@ describe("US-04: Pendaftaran & Manajemen Akun Pengguna", () => {
       };
 
       try {
-        const { status, body } = await fetchJson(`${baseUrl}/api/admin/users/edit-user-01`, {
+        const { status, body } = await fetchJson(`${baseUrl}/api/admin/users/${targetUserId}`, {
           method: "PATCH",
           headers: makeAuthHeaders(adminToken),
           body: JSON.stringify({ fullName: "Nama Baru Terkoreksi" }),
@@ -376,8 +377,9 @@ describe("US-04: Pendaftaran & Manajemen Akun Pengguna", () => {
     });
 
     it("harus dapat menonaktifkan akun / soft delete (DELETE /api/admin/users/:id)", async () => {
+      const deactivateUserId = "10000000-0000-0000-0000-000000000012";
       const activeUser = {
-        id: "deactivate-user-01",
+        id: deactivateUserId,
         fullName: "Pengguna Nonaktif",
         email: "nonaktif@sita.test",
         role: UserRole.STUDENT,
@@ -405,7 +407,7 @@ describe("US-04: Pendaftaran & Manajemen Akun Pengguna", () => {
       };
 
       try {
-        const { status, body } = await fetchJson(`${baseUrl}/api/admin/users/deactivate-user-01`, {
+        const { status, body } = await fetchJson(`${baseUrl}/api/admin/users/${deactivateUserId}`, {
           method: "DELETE",
           headers: makeAuthHeaders(adminToken),
         });
