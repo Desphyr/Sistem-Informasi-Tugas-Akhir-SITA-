@@ -50,20 +50,32 @@ async function main(): Promise<void> {
   const defaultPasswordHash = await bcrypt.hash(DEFAULT_DEV_PASSWORD, 10);
 
   for (const user of rawUsers) {
-    const savedUser = await prisma.user.upsert({
-      where: { email: user.email },
-      update: {
-        fullName: user.fullName,
-        identifierNumber: user.identifierNumber,
-        role: user.role,
-        passwordHash: defaultPasswordHash,
-      },
-      create: {
-        ...user,
-        passwordHash: defaultPasswordHash,
+    const existingUser = await prisma.user.findFirst({
+      where: {
+        OR: [{ email: user.email }, { identifierNumber: user.identifierNumber }],
       },
     });
-    usersByEmail.set(savedUser.email, savedUser.id);
+
+    const savedUser = existingUser
+      ? await prisma.user.update({
+          where: { id: existingUser.id },
+          data: {
+            fullName: user.fullName,
+            email: user.email,
+            identifierNumber: user.identifierNumber,
+            role: user.role,
+            passwordHash: defaultPasswordHash,
+            isActive: true,
+          },
+        })
+      : await prisma.user.create({
+          data: {
+            ...user,
+            passwordHash: defaultPasswordHash,
+            isActive: true,
+          },
+        });
+    usersByEmail.set(user.email, savedUser.id);
   }
 
   for (const assignment of supervisionAssignments) {
