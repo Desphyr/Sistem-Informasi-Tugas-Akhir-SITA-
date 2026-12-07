@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
 import { config } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
@@ -9,9 +9,36 @@ import { handleUserRoutes } from "./modules/user/user.routes.js";
 import { handleSupervisionRoutes } from "./modules/supervision/supervision.routes.js";
 import { sendJson } from "./utils/response.js";
 
+function applyCorsHeaders(request: IncomingMessage, response: ServerResponse): void {
+  const origin = request.headers.origin;
+  if (!origin) {
+    return;
+  }
+
+  if (config.corsOrigins.includes("*")) {
+    response.setHeader("Access-Control-Allow-Origin", "*");
+  } else if (config.corsOrigins.includes(origin)) {
+    response.setHeader("Access-Control-Allow-Origin", origin);
+    response.setHeader("Vary", "Origin");
+  } else {
+    return;
+  }
+
+  response.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
+  response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+}
+
 export function createApplicationServer() {
   return createServer(async (request, response) => {
     try {
+      applyCorsHeaders(request, response);
+
+      if (request.method === "OPTIONS") {
+        response.writeHead(204);
+        response.end();
+        return;
+      }
+
       // 1. Dispatch Auth Routes (/auth/*, /api/auth/*)
       const handledByAuth = await handleAuthRoutes(request, response);
       if (handledByAuth) {
