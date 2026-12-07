@@ -1,15 +1,31 @@
 import type { ServerResponse } from "node:http";
 import { UserRole } from "@prisma/client";
 import type { AuthenticatedRequest } from "../../middleware/auth.middleware.js";
-import { requirePermission, requireRole } from "../../middleware/auth.middleware.js";
-import { parseJsonBody, sendJson } from "../../utils/response.js";
+import { requireAuth, requirePermission, requireRole } from "../../middleware/auth.middleware.js";
+import {
+  isDatabaseUnavailableError,
+  isInvalidUuidPrismaError,
+  isValidUuid,
+  parseJsonBody,
+  sendJson,
+} from "../../utils/response.js";
 import { Permission } from "../authorization/permissions.js";
 import { authorizationService } from "../authorization/authorization.service.js";
 import { supervisionService } from "./supervision.service.js";
 import {
   validateAssignSupervisorInput,
+  validateUpdateSupervisionParameterInput,
   validateUpdateThesisTitleInput,
 } from "./supervision.validation.js";
+
+function sendServerOrDbError(response: ServerResponse, err: unknown, fallbackMessage: string): void {
+  const isDbDown = isDatabaseUnavailableError(err);
+  sendJson(response, isDbDown ? 503 : 500, {
+    statusCode: isDbDown ? 503 : 500,
+    error: isDbDown ? "Service Unavailable" : "Internal Server Error",
+    message: isDbDown ? "Layanan database tidak tersedia saat ini." : fallbackMessage,
+  });
+}
 
 export class SupervisionController {
   /**
@@ -49,13 +65,31 @@ export class SupervisionController {
         const message = err instanceof Error ? err.message : "Gagal menetapkan pembimbing.";
         const isNotFound = message.includes("tidak ditemukan");
         const isConflict = message.includes("sudah memiliki");
-        const isRoleInvalid = message.includes("tidak memiliki role") || message.includes("tidak berstatus aktif");
+        const isRoleInvalid =
+          message.includes("tidak memiliki role") || message.includes("tidak berstatus aktif");
+        const isDbDown = isDatabaseUnavailableError(err);
 
-        const status = isNotFound ? 404 : isConflict ? 409 : isRoleInvalid ? 400 : 500;
+        const status = isNotFound
+          ? 404
+          : isConflict
+            ? 409
+            : isRoleInvalid
+              ? 400
+              : isDbDown
+                ? 503
+                : 500;
         sendJson(response, status, {
           statusCode: status,
-          error: isNotFound ? "Not Found" : isConflict ? "Conflict" : isRoleInvalid ? "Bad Request" : "Internal Server Error",
-          message,
+          error: isNotFound
+            ? "Not Found"
+            : isConflict
+              ? "Conflict"
+              : isRoleInvalid
+                ? "Bad Request"
+                : isDbDown
+                  ? "Service Unavailable"
+                  : "Internal Server Error",
+          message: isDbDown ? "Layanan database tidak tersedia saat ini." : message,
         });
       }
     } catch (parseError: unknown) {
@@ -85,10 +119,117 @@ export class SupervisionController {
       });
     } catch (err: unknown) {
       console.error("[SupervisionController] Gagal mengambil daftar bimbingan:", err);
-      sendJson(response, 500, {
-        statusCode: 500,
-        error: "Internal Server Error",
-        message: "Terjadi kesalahan pada server saat mengambil data bimbingan.",
+      sendServerOrDbError(
+        response,
+        err,
+        "Terjadi kesalahan pada server saat mengambil data bimbingan."
+      );
+    }
+  }
+
+  /**
+   * GET /api/admin/supervisions/compliance
+   * Mengambil laporan validasi kelengkapan parameter wajib bimbingan seluruh mahasiswa (US-06)
+   */
+  async getComplianceReport(request: AuthenticatedRequest, response: ServerResponse): Promise<void> {
+    const checkPermission = requirePermission(Permission.MANAGE_USERS);
+    const payload = await checkPermission(request, response);
+    if (!payload) return;
+
+    try {
+      const report = await supervisionService.getComplianceReport();
+      sendJson(response, 200, {
+        statusCode: 200,
+        message: "Laporan kelayakan administrasi bimbingan berhasil diambil.",
+        data: report,
+      });
+    } catch (err: unknown) {
+      console.error("[SupervisionController] Gagal mengambil laporan kelayakan:", err);
+      sendServerOrDbError(
+        response,
+        err,
+        "Terjadi kesalahan pada server saat memvalidasi kelayakan bimbingan."
+      );
+    }
+  }
+
+  /**
+   * GET /api/supervision-parameters & /api/admin/supervision-parameters
+   * Mengambil parameter wajib bimbingan aktif (US-06)
+   */
+  async getSupervisionParameter(
+    request: AuthenticatedRequest,
+    response: ServerResponse
+  ): Promise<void> {
+    const payload = await requireAuth(request, response);
+    if (!payload) return;
+
+    try {
+      const parameter = await supervisionService.getSupervisionParameter();
+      sendJson(response, 200, {
+        statusCode: 200,
+        message: "Parameter wajib bimbingan berhasil diambil.",
+        data: { parameter },
+      });
+    } catch (err: unknown) {
+      console.error("[SupervisionController] Gagal mengambil parameter bimbingan:", err);
+      sendServerOrDbError(
+        response,
+        err,
+        "Terjadi kesalahan pada server saat mengambil parameter bimbingan."
+      );
+    }
+  }
+
+  /**
+   * PATCH /api/admin/supervision-parameters
+   * Mengatur parameter minimal bimbingan wajib dan kelengkapan logbook (Admin only - US-06)
+   */
+  async updateSupervisionParameter(
+    request: AuthenticatedRequest,
+    response: ServerResponse
+  ): Promise<void> {
+    const checkPermission = requirePermission(Permission.SYSTEM_CONFIGURE);
+    const payload = await checkPermission(request, response);
+    if (!payload) return;
+
+    try {
+      const body = await parseJsonBody(request);
+      const validation = validateUpdateSupervisionParameterInput(body);
+
+      if (!validation.valid || !validation.data) {
+        sendJson(response, 400, {
+          statusCode: 400,
+          error: "Bad Request",
+          message: validation.message,
+        });
+        return;
+      }
+
+      try {
+        const parameter = await supervisionService.updateSupervisionParameter(
+          validation.data,
+          payload.sub
+        );
+
+        sendJson(response, 200, {
+          statusCode: 200,
+          message: "Parameter wajib bimbingan berhasil diperbarui.",
+          data: { parameter },
+        });
+      } catch (err: unknown) {
+        console.error("[SupervisionController] Gagal memperbarui parameter bimbingan:", err);
+        sendServerOrDbError(
+          response,
+          err,
+          "Terjadi kesalahan pada server saat menyimpan parameter bimbingan."
+        );
+      }
+    } catch (parseError: unknown) {
+      sendJson(response, 400, {
+        statusCode: 400,
+        error: "Bad Request",
+        message: parseError instanceof Error ? parseError.message : "Request body tidak valid.",
       });
     }
   }
@@ -105,6 +246,15 @@ export class SupervisionController {
     const checkPermission = requirePermission(Permission.MANAGE_USERS);
     const payload = await checkPermission(request, response);
     if (!payload) return;
+
+    if (!isValidUuid(supervisionId)) {
+      sendJson(response, 400, {
+        statusCode: 400,
+        error: "Bad Request",
+        message: "Format ID bimbingan tidak valid (harus berupa UUID).",
+      });
+      return;
+    }
 
     try {
       const body = await parseJsonBody(request);
@@ -134,10 +284,19 @@ export class SupervisionController {
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Gagal memperbarui judul.";
         const isNotFound = message.includes("tidak ditemukan");
-        sendJson(response, isNotFound ? 404 : 500, {
-          statusCode: isNotFound ? 404 : 500,
-          error: isNotFound ? "Not Found" : "Internal Server Error",
-          message,
+        const isUuidErr = isInvalidUuidPrismaError(err);
+        const isDbDown = isDatabaseUnavailableError(err);
+        const status = isUuidErr ? 400 : isNotFound ? 404 : isDbDown ? 503 : 500;
+        sendJson(response, status, {
+          statusCode: status,
+          error: isUuidErr
+            ? "Bad Request"
+            : isNotFound
+              ? "Not Found"
+              : isDbDown
+                ? "Service Unavailable"
+                : "Internal Server Error",
+          message: isUuidErr ? "Format ID bimbingan tidak valid." : message,
         });
       }
     } catch (parseError: unknown) {
@@ -151,7 +310,7 @@ export class SupervisionController {
 
   /**
    * GET /api/student/supervision
-   * Portal Mahasiswa: Mengambil data bimbingan resmi dan judul sementara miliknya
+   * Portal Mahasiswa: Mengambil data bimbingan resmi, judul sementara, dan status kelayakan administrasi (US-06)
    */
   async getMyStudentSupervision(
     request: AuthenticatedRequest,
@@ -162,7 +321,10 @@ export class SupervisionController {
     if (!payload) return;
 
     try {
-      const supervision = await supervisionService.getSupervisionByStudentId(payload.sub);
+      const [supervision, parameters] = await Promise.all([
+        supervisionService.getSupervisionByStudentId(payload.sub),
+        supervisionService.getSupervisionParameter(),
+      ]);
 
       sendJson(response, 200, {
         statusCode: 200,
@@ -171,26 +333,23 @@ export class SupervisionController {
           scope: "STUDENT",
           studentId: payload.sub,
           supervision: supervision ?? null,
+          parameters,
+          eligibility: supervision?.eligibility ?? null,
         },
       });
     } catch (err: unknown) {
       console.error("[SupervisionController] Gagal mengambil bimbingan mahasiswa:", err);
-      // Fallback jika database tidak terhubung di unit test
-      sendJson(response, 200, {
-        statusCode: 200,
-        message: "Data bimbingan mahasiswa berhasil diambil.",
-        data: {
-          scope: "STUDENT",
-          studentId: payload.sub,
-          supervision: null,
-        },
-      });
+      sendServerOrDbError(
+        response,
+        err,
+        "Terjadi kesalahan pada server saat mengambil data bimbingan mahasiswa."
+      );
     }
   }
 
   /**
    * GET /api/lecturer/students
-   * Portal Dosen: Mengambil daftar mahasiswa bimbingan resmi beserta judul sementara
+   * Portal Dosen: Mengambil daftar mahasiswa bimbingan resmi beserta status kelayakan administrasi (US-06)
    */
   async getMyLecturerStudents(
     request: AuthenticatedRequest,
@@ -201,7 +360,12 @@ export class SupervisionController {
     if (!payload) return;
 
     try {
-      const supervisions = await supervisionService.getSupervisionsBySupervisorId(payload.sub);
+      const [supervisions, parameters] = await Promise.all([
+        supervisionService.getSupervisionsBySupervisorId(payload.sub),
+        supervisionService.getSupervisionParameter(),
+      ]);
+
+      const eligibleCount = supervisions.filter((item) => item.eligibility?.eligible).length;
 
       sendJson(response, 200, {
         statusCode: 200,
@@ -210,22 +374,19 @@ export class SupervisionController {
           scope: "SUPERVISOR",
           supervisorId: payload.sub,
           totalStudents: supervisions.length,
+          eligibleCount,
+          notEligibleCount: supervisions.length - eligibleCount,
+          parameters,
           supervisions,
         },
       });
     } catch (err: unknown) {
       console.error("[SupervisionController] Gagal mengambil mahasiswa bimbingan dosen:", err);
-      // Fallback jika database tidak terhubung di unit test
-      sendJson(response, 200, {
-        statusCode: 200,
-        message: "Akses panel dosen pembimbing berhasil diizinkan.",
-        data: {
-          scope: "SUPERVISOR",
-          supervisorId: payload.sub,
-          totalStudents: 0,
-          supervisions: [],
-        },
-      });
+      sendServerOrDbError(
+        response,
+        err,
+        "Terjadi kesalahan pada server saat mengambil daftar mahasiswa bimbingan."
+      );
     }
   }
 
@@ -242,17 +403,26 @@ export class SupervisionController {
     const payload = await checkAuth(request, response);
     if (!payload) return;
 
-    const canAccess = await authorizationService.canAccessSupervision(payload, supervisionId);
-    if (!canAccess) {
-      sendJson(response, 403, {
-        statusCode: 403,
-        error: "Forbidden",
-        message: "Akses ditolak: Anda tidak memiliki wewenang untuk melihat data bimbingan ini.",
+    if (!isValidUuid(supervisionId)) {
+      sendJson(response, 400, {
+        statusCode: 400,
+        error: "Bad Request",
+        message: "Format ID bimbingan tidak valid (harus berupa UUID).",
       });
       return;
     }
 
     try {
+      const canAccess = await authorizationService.canAccessSupervision(payload, supervisionId);
+      if (!canAccess) {
+        sendJson(response, 403, {
+          statusCode: 403,
+          error: "Forbidden",
+          message: "Akses ditolak: Anda tidak memiliki wewenang untuk melihat data bimbingan ini.",
+        });
+        return;
+      }
+
       const supervision = await supervisionService.getSupervisionById(supervisionId);
       if (!supervision) {
         sendJson(response, 404, {
@@ -270,11 +440,15 @@ export class SupervisionController {
       });
     } catch (err: unknown) {
       console.error("[SupervisionController] Gagal mengambil bimbingan:", err);
-      sendJson(response, 500, {
-        statusCode: 500,
-        error: "Internal Server Error",
-        message: "Terjadi kesalahan pada server.",
-      });
+      if (isInvalidUuidPrismaError(err)) {
+        sendJson(response, 400, {
+          statusCode: 400,
+          error: "Bad Request",
+          message: "Format ID bimbingan tidak valid (harus berupa UUID).",
+        });
+        return;
+      }
+      sendServerOrDbError(response, err, "Terjadi kesalahan pada server.");
     }
   }
 }

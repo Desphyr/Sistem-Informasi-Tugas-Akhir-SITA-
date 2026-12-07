@@ -1,4 +1,4 @@
-import { PrismaClient, UserRole } from "@prisma/client";
+import { PrismaClient, ThesisTitleStatus, UserRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
@@ -6,23 +6,43 @@ const prisma = new PrismaClient();
 const DEFAULT_DEV_PASSWORD = "Password123!";
 
 const rawUsers = [
-  { fullName: "Admin SITA", email: "admin@sita.example", role: UserRole.ADMIN },
-  { fullName: "Dosen Satu", email: "dosen1@sita.example", role: UserRole.SUPERVISOR },
-  { fullName: "Dosen Dua", email: "dosen2@sita.example", role: UserRole.SUPERVISOR },
-  { fullName: "Dosen Tiga", email: "dosen3@sita.example", role: UserRole.SUPERVISOR },
-  { fullName: "Mahasiswa Satu", email: "mahasiswa1@sita.example", role: UserRole.STUDENT },
-  { fullName: "Mahasiswa Dua", email: "mahasiswa2@sita.example", role: UserRole.STUDENT },
-  { fullName: "Mahasiswa Tiga", email: "mahasiswa3@sita.example", role: UserRole.STUDENT },
-  { fullName: "Mahasiswa Empat", email: "mahasiswa4@sita.example", role: UserRole.STUDENT },
-  { fullName: "Mahasiswa Lima", email: "mahasiswa5@sita.example", role: UserRole.STUDENT },
+  { fullName: "Admin SITA", email: "admin@sita.example", identifierNumber: "ADM-001", role: UserRole.ADMIN },
+  { fullName: "Dosen Satu", email: "dosen1@sita.example", identifierNumber: "198001012010121001", role: UserRole.SUPERVISOR },
+  { fullName: "Dosen Dua", email: "dosen2@sita.example", identifierNumber: "198102022011121002", role: UserRole.SUPERVISOR },
+  { fullName: "Dosen Tiga", email: "dosen3@sita.example", identifierNumber: "198203032012121003", role: UserRole.SUPERVISOR },
+  { fullName: "Mahasiswa Satu", email: "mahasiswa1@sita.example", identifierNumber: "120220001", role: UserRole.STUDENT },
+  { fullName: "Mahasiswa Dua", email: "mahasiswa2@sita.example", identifierNumber: "120220002", role: UserRole.STUDENT },
+  { fullName: "Mahasiswa Tiga", email: "mahasiswa3@sita.example", identifierNumber: "120220003", role: UserRole.STUDENT },
+  { fullName: "Mahasiswa Empat", email: "mahasiswa4@sita.example", identifierNumber: "120220004", role: UserRole.STUDENT },
+  { fullName: "Mahasiswa Lima", email: "mahasiswa5@sita.example", identifierNumber: "120220005", role: UserRole.STUDENT },
 ];
 
 const supervisionAssignments = [
-  { studentEmail: "mahasiswa1@sita.example", supervisorEmail: "dosen1@sita.example" },
-  { studentEmail: "mahasiswa2@sita.example", supervisorEmail: "dosen1@sita.example" },
-  { studentEmail: "mahasiswa3@sita.example", supervisorEmail: "dosen2@sita.example" },
-  { studentEmail: "mahasiswa4@sita.example", supervisorEmail: "dosen2@sita.example" },
-  { studentEmail: "mahasiswa5@sita.example", supervisorEmail: "dosen3@sita.example" },
+  {
+    studentEmail: "mahasiswa1@sita.example",
+    supervisorEmail: "dosen1@sita.example",
+    thesisTitle: "Rancang Bangun Sistem Monitoring Bimbingan Tugas Akhir Berbasis Web",
+  },
+  {
+    studentEmail: "mahasiswa2@sita.example",
+    supervisorEmail: "dosen1@sita.example",
+    thesisTitle: "Optimasi Penjadwalan Bimbingan Akademik dengan Deteksi Konflik Otomatis",
+  },
+  {
+    studentEmail: "mahasiswa3@sita.example",
+    supervisorEmail: "dosen2@sita.example",
+    thesisTitle: "Implementasi Audit Trail Append-Only pada Sistem Informasi Akademik",
+  },
+  {
+    studentEmail: "mahasiswa4@sita.example",
+    supervisorEmail: "dosen2@sita.example",
+    thesisTitle: "Analisis Keamanan RBAC dan Isolasi Data Multi-Peran pada Aplikasi Kampus",
+  },
+  {
+    studentEmail: "mahasiswa5@sita.example",
+    supervisorEmail: "dosen3@sita.example",
+    thesisTitle: "Sistem Validasi Kelayakan Administrasi Sidang Tugas Akhir Terintegrasi",
+  },
 ];
 
 async function main(): Promise<void> {
@@ -34,6 +54,7 @@ async function main(): Promise<void> {
       where: { email: user.email },
       update: {
         fullName: user.fullName,
+        identifierNumber: user.identifierNumber,
         role: user.role,
         passwordHash: defaultPasswordHash,
       },
@@ -55,12 +76,31 @@ async function main(): Promise<void> {
 
     await prisma.supervision.upsert({
       where: { studentId },
-      update: { supervisorId },
-      create: { studentId, supervisorId },
+      update: {
+        supervisorId,
+        thesisTitle: assignment.thesisTitle,
+        thesisTitleStatus: ThesisTitleStatus.PROVISIONAL,
+      },
+      create: {
+        studentId,
+        supervisorId,
+        thesisTitle: assignment.thesisTitle,
+        thesisTitleStatus: ThesisTitleStatus.PROVISIONAL,
+      },
     });
   }
 
-  console.info("Seeded 1 admin, 3 supervisors, 5 students, and 5 supervision assignments with secure hashed passwords.");
+  await prisma.supervisionParameter.upsert({
+    where: { key: "DEFAULT" },
+    update: {},
+    create: {
+      key: "DEFAULT",
+      minVerifiedSessions: 8,
+      requireLogbookNotes: true,
+    },
+  });
+
+  console.info("Seeded 1 admin, 3 supervisors, 5 students, 5 supervisions, and default US-06 supervision parameters.");
 }
 
 main()
