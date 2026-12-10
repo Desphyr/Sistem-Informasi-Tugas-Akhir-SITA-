@@ -4,23 +4,26 @@
 **Pull request:** [#35](https://github.com/Desphyr/Sistem-Informasi-Tugas-Akhir-SITA-/pull/35)
 **Audited PR head before remediation:** `d05731f8ca26ccc333ceb46a4023d793ff8760d7`
 **Remediation commits pushed:** `5ccc61dafb8f3bddf9d14ca12792f1508f6821f5`,
-`28e458b873deb0460d4990c31d1069c601cda4b8`
+`28e458b873deb0460d4990c31d1069c601cda4b8`,
+`5ca7de560a2726ad072a475e6d95f592c6d40c18`
 **Base:** `backend` at `b0e0e02acbfd7ac306f1c976db6403a7f147ee11`
 **Scope:** US-07, US-08, US-09, US-10
 
 ## Recommendation
 
-**DO NOT MERGE yet.** Pending-slot visibility is fixed in commit
-`5ccc61dafb8f3bddf9d14ca12792f1508f6821f5`; target reminder updates now
-preserve read state in `28e458b873deb0460d4990c31d1069c601cda4b8`.
-Completion reminders, existing-session time bounds, and the US-10 feedback
-notification still need product decisions or implementation. The required
-PostgreSQL integration/concurrency run is also unavailable in this environment.
+**DO NOT MERGE yet.** Pending-slot visibility is fixed in
+`5ccc61dafb8f3bddf9d14ca12792f1508f6821f5`; read reminder state is preserved
+by `28e458b873deb0460d4990c31d1069c601cda4b8`; target completion and reminder
+suppression are implemented in `5ca7de560a2726ad072a475e6d95f592c6d40c18`.
+Conflict checking against legacy `Session` records remains deferred until a
+duration/backfill policy is defined. Feedback notifications are explicitly
+dependent on US-12 per the PM decision. PostgreSQL integration/concurrency
+verification remains unavailable in this environment.
 
 The remediation is committed and pushed to the existing feature branch. It
 changes only scheduling service behavior, its tests, the related API contract,
-and this report. No migration, issue, base-branch, or production-database
-changes have been made.
+and this report. An additive target-completion migration was added but not
+applied. No issue, base-branch, or production-database changes have been made.
 
 ## GitHub checks and PR state
 
@@ -53,6 +56,14 @@ completed successfully:
 | CI push (`48516677754`) | Success |
 | CI pull request (`48516687973`) | Success |
 
+For code remediation commit `5ca7de5`, both push and pull-request workflows
+completed successfully:
+
+| Check run | Result |
+|---|---|
+| CI push (`48518399255`) | Success |
+| CI pull request (`48518408504`) | Success |
+
 The PR remained open with base `backend`. This report update will create a
 report-only commit, which may cause checks to run again on the final PR head.
 
@@ -64,25 +75,22 @@ report-only commit may cause GitHub to rerun checks on the final PR head.
 
 ### Blockers and findings
 
-1. **US-10 reminder completion handling is missing.** `TargetDate` has no
-   completion state or completion timestamp
-   (`backend/prisma/schema.prisma:130-143`). Reminder notifications are created
-   for both participants at target creation
-   (`backend/src/modules/scheduling/scheduling.service.ts:621-647`), and the
-   notification query filters only by owner, unread state, and `availableAt`
-   (`backend/src/modules/scheduling/scheduling.service.ts:709-717`). There is no
-   completion transition or query condition that can suppress a reminder for a
-   completed task. Add/identify a completion lifecycle and cancel or suppress
-   outstanding reminders transactionally; add tests for completion before and
-   after a reminder becomes available.
+1. **RESOLVED: completed targets suppress reminders.** Following PM approval,
+   `TargetDate` now has `OPEN`/`COMPLETED` status and `completedAt`. The new
+   completion endpoint updates status, removes unread reminders in the same
+   serializable transaction, and records an audit event. Notification listing
+   and read-marking also require the linked target to remain open. Completion
+   is idempotent, and completed targets cannot be edited. Tests cover reminders
+   both before and after `availableAt`, repeat completion, and cross-supervision
+   isolation.
 
-2. **The US-10 feedback notification acceptance criterion is not implemented.**
+2. **US-10 feedback notification is deferred by product decision.**
    Issue #23 calls for notifications when feedback is given. The API contract
    explicitly documents that this trigger is not wired because the Sprint 3
    feedback workflow does not exist
-   (`docs/api/scheduling.md:380-382`), and no feedback event is handled by this
-   PR. Implement the trigger when a feedback workflow is available, or obtain a
-   product-approved scope/acceptance change before treating US-10 as complete.
+   (`docs/api/scheduling.md`), and no feedback event is handled by this PR. The
+   PM selected option C: make US-10 dependent on the US-12 feedback workflow.
+   Implement the trigger when that workflow is available.
 
 3. **RESOLVED: pending slots are excluded from
    student availability.** The student availability query now excludes slots
@@ -100,10 +108,9 @@ report-only commit may cause GitHub to rerun checks on the final PR head.
    pre-existing `Session` model, which has `SCHEDULED`, `COMPLETED`, and
    `CANCELLED` states (`backend/prisma/schema.prisma:29-33,165-176`). If
    scheduled sessions already exist or are written by another workflow, a new
-   request can overlap them. Confirm whether `sessions` contains active
-   scheduling data; if it does, include those records in conflict validation
-   using a defined session duration/time-range rule and test it. This finding
-   is conditional on the deployment's session data/usage.
+   request can overlap them. The PM deferred implementation until a duration
+   and legacy backfill rule are defined. This remains a merge blocker if
+   scheduled sessions are active scheduling data.
 
 5. **Reminder read-state preservation is fixed.** Updating a target date now
    reschedules only unread reminder notifications; it no longer resets the
@@ -112,9 +119,9 @@ report-only commit may cause GitHub to rerun checks on the final PR head.
 
 ### Positive findings
 
-- The code diff is limited to 11 scheduling, migration, test, API-contract, and
-  architecture files, plus this requested audit report; no unrelated frontend
-  changes are part of this PR.
+- The PR remains scoped to scheduling backend code, its migration and tests,
+  the related API contract, and this report; no unrelated frontend changes are
+  part of the PR.
 - The current remediation changes student availability filtering and covers
   pending-slot exclusion, stale-slot revalidation, and the concurrent-conflict
   response in focused tests.
@@ -127,10 +134,12 @@ report-only commit may cause GitHub to rerun checks on the final PR head.
 
 ## Security review
 
-A dedicated read-only security review found no exploitable vulnerabilities in
-the reviewed changes. It found no authorization bypass or cross-user data
-exposure in the audited endpoints. The functional findings above are not
-classified as security vulnerabilities.
+A dedicated read-only security review of the original PR found no exploitable
+vulnerabilities, authorization bypass, or cross-user data exposure. The
+follow-up completion endpoint is restricted to students and supervisors and
+checks the exact supervision ID before changing target state; a
+cross-supervision test covers this authorization boundary. The follow-up was
+not sent for a separate independent security review.
 
 | # | Severity | File | Lines | Vulnerability | Confidence |
 |---|----------|------|-------|---------------|------------|
@@ -150,8 +159,8 @@ No security findings to list.
   Students read their own supervision's requests/targets; supervisors are
   filtered by their own `supervisorId`; notifications are queried and marked
   read by the token subject.
-- US-10 feedback notifications are transparently recorded as deferred in the
-  documentation, but remain an acceptance gap for Issue #23.
+- US-10 feedback notifications are documented as dependent on US-12 per the
+  PM decision; no feedback workflow was added in this PR.
 - Notification delivery is in-app polling only. Email, push, and websocket
   delivery are not implemented or claimed by the contract.
 
@@ -164,13 +173,19 @@ foreign keys, indexes, range checks, and an active-slot partial unique index.
 The Prisma models and relations correspond to the migration's tables, columns,
 enums, and foreign keys. `npx prisma validate` passed.
 
+The new migration
+`backend/prisma/migrations/20261210094100_add_target_date_completion/migration.sql`
+adds the `TargetDateStatus` enum, `status` (defaulting existing targets to
+`OPEN`), nullable `completedAt`, and a check constraint enforcing that only
+completed targets have a completion timestamp. It is additive and does not
+delete or rewrite target records.
+
 The partial unique index and SQL `CHECK` constraints are migration-level
 invariants not expressed in `schema.prisma`. The Prisma validation result does
 not verify those SQL statements against a live database or prove that a
 subsequent migration workflow will preserve these custom constraints.
 
-The migration was **not applied** and no schema change was needed for the
-pending-slot filter. The new availability check constraint can
+Neither migration was **applied**. The new availability check constraint can
 fail if existing data contains invalid ranges. Before applying it, check the
 development/testing database:
 
@@ -198,8 +213,9 @@ npx prisma migrate status
 npm test
 ```
 
-Verify the new tables, foreign keys, `availability_slots_time_check`, and
-`schedule_requests_active_slot_key` in PostgreSQL. The current scheduling
+Verify the new tables, foreign keys, `availability_slots_time_check`,
+`schedule_requests_active_slot_key`, the `TargetDateStatus` enum, and the
+target completion constraint in PostgreSQL. The current scheduling
 tests mock Prisma, so a separate PostgreSQL integration/concurrency test is
 needed to verify migration application, active-slot uniqueness, and concurrent
 overlap behavior.
@@ -234,10 +250,11 @@ concurrency test passes. Conflict detection also omits existing `Session` rows
 
 The code sets `availableAt` to `targetAt - 24 hours`, and the notification list
 returns unread rows whose `availableAt` has passed. Targets less than 24 hours
-away are therefore immediately visible, as documented. Target updates now
-reschedule only unread reminders and preserve previously read reminders. There
-is still no completed state or suppression mechanism, which is a blocker for
-the requested completed-task behavior (finding 1).
+away are therefore immediately visible, as documented. Target updates reschedule
+only unread reminders and preserve previously read reminders. Completion
+transactionally removes unread target reminders regardless of whether they
+were scheduled for the future or had become available; notification queries
+also exclude reminders for completed targets.
 
 Schedule-request notifications are created for the supervisor on submission
 and for the student on supervisor decisions. Reschedule responses are
@@ -246,12 +263,12 @@ notified to the other participant. Feedback notifications are absent (finding
 
 ## Regression and local verification
 
-Executed from `backend/` after the reminder read-state fix:
+Executed from `backend/` after the target-completion implementation:
 
 | Command | Result |
 |---|---|
-| `node --test --import tsx test/scheduling.test.ts` | Pass: 18 tests, 0 failures |
-| `npm test` | Pass: 110 tests, 0 failures |
+| `node --test --import tsx test/scheduling.test.ts` | Pass: 20 tests, 0 failures |
+| `npm test` | Pass: 112 tests, 0 failures |
 | `npm run build` | Pass |
 | `npx prisma validate` | Pass |
 | `git diff --check origin/backend...HEAD` | Pass |
@@ -262,37 +279,31 @@ tests mock Prisma transactions and therefore are not PostgreSQL integration
 tests. No migration was executed, and no PostgreSQL integration test was run
 because there is no isolated test database.
 
-A targeted scan of the PR changes found no hard-coded secrets. The code and test changes were committed as `28e458b`. This report update
-records their successful GitHub checks; it is being committed separately.
+A targeted scan of the PR changes found no hard-coded secrets. The code and
+test changes are committed in `5ca7de5`; both GitHub workflows passed. This
+audit-report update will be committed separately.
 
 ## Blocker summary
 
-1. **Completed-task reminder suppression:** no completion state or suppression
-   path exists.
-2. **Feedback notification:** Issue #23 acceptance criterion is not implemented.
-3. **Scheduled-session conflicts:** existing `Session` has no end time or
+1. **Scheduled-session conflicts:** existing `Session` has no end time or
    duration, so overlap rules cannot be applied without an agreed policy.
-4. **Database-backed verification:** migration and concurrency behavior have
+2. **Database-backed verification:** migration and concurrency behavior have
    not been tested against PostgreSQL. This is a verification prerequisite,
    not a claim that the migration failed.
+3. **Feedback workflow:** feedback notifications remain deferred until US-12,
+   as explicitly selected by the PM; no Sprint 3 workflow was added here.
 
 ## Decisions requiring PM
 
-- **Target completion:** `TargetDate` is the entity with `targetAt`; it has no
-  completion status. `RevisionItem` has `OPEN`, `IN_PROGRESS`, and `COMPLETED`
-  but has no target-date field or relation. Decide whether to add a completion
-  lifecycle to `TargetDate`, link targets to another workflow, or formally
-  defer completed-target reminder suppression. No completion schema/API change
-  was made pending this decision.
-- **Session duration and timezone:** existing `Session` stores only
-  `scheduledAt` and a status, not an end time. Decide the duration/boundary rule
-  for legacy sessions and whether to add `endsAt` with a migration/backfill.
-  Incoming API timestamps are timezone-aware and parsed to instants; tests
-  should use Asia/Jakarta offsets and explicitly verify half-open interval
-  boundaries. No session schema or conflict logic change was made pending this
-  decision.
-- **US-10 feedback:** recommendation is **C: make US-10 dependent on the US-12
-  feedback workflow**, and defer implementation until that workflow exists.
-  The PM should confirm this dependency or choose A (formally defer the
-  feedback trigger to US-12) or B (officially amend US-10 acceptance criteria).
-  No feedback workflow or notification was added.
+- **Target completion:** PM approved adding completion status to `TargetDate`.
+  This is implemented as `OPEN`/`COMPLETED` with `completedAt`, a one-way
+  completion endpoint, audit logging, and transactional reminder suppression.
+- **Session duration and timezone:** the PM did not select a concrete duration
+  or legacy backfill rule. To avoid inventing a time bound, legacy `Session`
+  conflict checking remains deferred; no `Session` schema or migration change
+  was made. New request ranges remain timezone-aware instants. A future policy
+  should define Asia/Jakarta-facing interpretation and half-open interval
+  boundaries before implementing session overlap checks.
+- **US-10 feedback:** PM selected **C: make US-10 dependent on the US-12
+  feedback workflow**. No Sprint 3 feedback workflow or notification trigger
+  was added.
