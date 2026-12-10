@@ -38,6 +38,12 @@ and title status. The frontend does not create local replacement data.
 - `GET|POST /api/admin/supervisions`,
   `PATCH /api/admin/supervisions/:id/title`
 - `GET /api/lecturer/students`, `GET /api/student/supervision`
+- Sprint 2 scheduling APIs: `/api/supervisor/availability`,
+  `/api/student/availability`, `/api/student/schedule-requests`,
+  `/api/supervisor/schedule-requests`, `/api/supervision/targets`, and
+  `/api/notifications`
 
 Protected API requests use `Authorization: Bearer <token>`. See the backend
 route controllers and validation modules for request and response contracts.
+See [docs/api/scheduling.md](api/scheduling.md) for the Sprint 2 endpoint
+contract, payloads, role access, validation, and error responses.
