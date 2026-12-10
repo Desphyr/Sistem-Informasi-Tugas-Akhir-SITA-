@@ -3,6 +3,7 @@ import {
   NotificationType,
   Prisma,
   ScheduleRequestStatus,
+  TargetDateStatus,
   UserRole,
 } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
@@ -21,6 +22,12 @@ const ACTIVE_REQUEST_STATUSES = [
 ];
 
 const REMINDER_LEAD_TIME_MS = 24 * 60 * 60 * 1000;
+const ACTIVE_TARGET_NOTIFICATION_FILTER: Prisma.NotificationWhereInput = {
+  OR: [
+    { targetDateId: null },
+    { targetDate: { is: { status: TargetDateStatus.OPEN } } },
+  ],
+};
 
 export class SchedulingError extends Error {
   constructor(
@@ -666,7 +673,13 @@ export class SchedulingService {
       if (!existing || existing.createdById !== actor.sub) {
         throw new SchedulingError(404, "Target bimbingan tidak ditemukan.");
       }
-      await this.findAccessibleSupervision(tx, actor, existing.supervisionId);
+      const supervision = await this.findAccessibleSupervision(tx, actor, existing.supervisionId);
+      if (supervision.id !== existing.supervisionId) {
+        throw new SchedulingError(404, "Target bimbingan tidak ditemukan atau tidak dapat diakses.");
+      }
+      if (existing.status === TargetDateStatus.COMPLETED) {
+        throw new SchedulingError(409, "Target yang telah selesai tidak dapat diubah.");
+      }
       if (input.targetAt <= new Date()) {
         throw new SchedulingError(400, "targetAt harus berada pada waktu mendatang.");
       }
@@ -687,6 +700,47 @@ export class SchedulingService {
         targetAt: updated.targetAt.toISOString(),
       });
       return updated;
+    });
+  }
+
+  async completeTargetDate(actor: TokenPayload, id: string) {
+    return this.inTransaction(async (tx) => {
+      const existing = await tx.targetDate.findUnique({
+        where: { id },
+        include: { supervision: true },
+      });
+      if (!existing) {
+        throw new SchedulingError(404, "Target bimbingan tidak ditemukan.");
+      }
+      const supervision = await this.findAccessibleSupervision(tx, actor, existing.supervisionId);
+      if (supervision.id !== existing.supervisionId) {
+        throw new SchedulingError(404, "Target bimbingan tidak ditemukan atau tidak dapat diakses.");
+      }
+      if (existing.status === TargetDateStatus.COMPLETED) {
+        return existing;
+      }
+
+      const completedAt = new Date();
+      const result = await tx.targetDate.updateMany({
+        where: { id, status: TargetDateStatus.OPEN },
+        data: { status: TargetDateStatus.COMPLETED, completedAt },
+      });
+      if (result.count === 0) {
+        const current = await tx.targetDate.findUnique({ where: { id } });
+        if (current?.status === TargetDateStatus.COMPLETED) {
+          return current;
+        }
+        throw new SchedulingError(409, "Status target berubah. Muat ulang data dan coba kembali.");
+      }
+
+      await tx.notification.deleteMany({
+        where: { targetDateId: id, readAt: null },
+      });
+      await writeAudit(tx, actor.sub, "target_date", id, "TARGET_DATE_COMPLETED", {
+        status: TargetDateStatus.COMPLETED,
+        completedAt: completedAt.toISOString(),
+      });
+      return tx.targetDate.findUnique({ where: { id } });
     });
   }
 
@@ -711,6 +765,7 @@ export class SchedulingService {
         userId,
         readAt: null,
         availableAt: { lte: new Date() },
+        ...ACTIVE_TARGET_NOTIFICATION_FILTER,
       },
       include: { targetDate: { select: { id: true, title: true, targetAt: true } } },
       orderBy: [{ availableAt: "desc" }, { createdAt: "desc" }],
@@ -720,7 +775,13 @@ export class SchedulingService {
   async markNotificationRead(userId: string, id: string) {
     const now = new Date();
     const result = await prisma.notification.updateMany({
-      where: { id, userId, readAt: null, availableAt: { lte: now } },
+      where: {
+        id,
+        userId,
+        readAt: null,
+        availableAt: { lte: now },
+        ...ACTIVE_TARGET_NOTIFICATION_FILTER,
+      },
       data: { readAt: now },
     });
     if (result.count === 0) {

@@ -96,6 +96,11 @@ export async function handleSchedulingRoutes(
     }
   }
   const targetMatch = path.match(/^\/api\/supervision\/targets\/([^/]+)$/);
+  const completeTargetMatch = path.match(/^\/api\/supervision\/targets\/([^/]+)\/complete$/);
+  if (method === "PATCH" && completeTargetMatch) {
+    await schedulingController.completeTargetDate(authReq, response, completeTargetMatch[1] as string);
+    return true;
+  }
   if (targetMatch && method === "PATCH") {
     await schedulingController.updateTargetDate(authReq, response, targetMatch[1] as string);
     return true;

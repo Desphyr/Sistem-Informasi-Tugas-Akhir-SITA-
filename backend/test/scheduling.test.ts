@@ -214,12 +214,12 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
     });
 
     it("returns only notifications belonging to the authenticated user", async () => {
-      let queriedUserId: string | undefined;
+      let queriedWhere: Record<string, unknown> | undefined;
       const restore = replaceMethod(
         prisma.notification,
         "findMany",
-        async (args: { where: { userId?: string } }) => {
-          queriedUserId = args.where.userId;
+        async (args: { where: Record<string, unknown> }) => {
+          queriedWhere = args.where;
           return [];
         }
       );
@@ -228,7 +228,11 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
           headers: headersFor(studentB),
         });
         assert.equal(response.status, 200);
-        assert.equal(queriedUserId, studentB.id);
+        assert.equal(queriedWhere?.userId, studentB.id);
+        assert.deepEqual(queriedWhere?.OR, [
+          { targetDateId: null },
+          { targetDate: { is: { status: "OPEN" } } },
+        ]);
       } finally {
         restore();
       }
@@ -813,6 +817,148 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
           new Date(reminderUpdate?.data.availableAt as Date).getTime(),
           updatedTargetAt.getTime() - 24 * 60 * 60 * 1000
         );
+      } finally {
+        transaction.restore();
+      }
+    });
+
+    it("completes a target and removes unread reminders whether future or already available", async () => {
+      const targetId = "30000000-0000-0000-0000-000000000034";
+      const supervisionId = "30000000-0000-0000-0000-000000000035";
+      const notifications = [
+        { targetDateId: targetId, availableAt: new Date(Date.now() + 60_000), readAt: null },
+        { targetDateId: targetId, availableAt: new Date(Date.now() - 60_000), readAt: null },
+        { targetDateId: targetId, availableAt: new Date(Date.now() - 60_000), readAt: new Date() },
+      ];
+      let targetStatus = "OPEN";
+      let deleteWhere: Record<string, unknown> | undefined;
+      let auditAction: string | undefined;
+      let deleteCount = 0;
+      let auditCount = 0;
+      const tx = {
+        targetDate: {
+          findUnique: async () => ({
+            id: targetId,
+            createdById: studentA.id,
+            supervisionId,
+            status: targetStatus,
+            supervision: { studentId: studentA.id, supervisorId: supervisorA.id },
+          }),
+          updateMany: async (args: {
+            where: Record<string, unknown>;
+            data: Record<string, unknown>;
+          }) => {
+            assert.deepEqual(args.where, { id: targetId, status: "OPEN" });
+            targetStatus = String(args.data.status);
+            return { count: 1 };
+          },
+        },
+        supervision: {
+          findUnique: async () => ({
+            id: supervisionId,
+            studentId: studentA.id,
+            supervisorId: supervisorA.id,
+          }),
+        },
+        notification: {
+          deleteMany: async (args: { where: Record<string, unknown> }) => {
+            deleteWhere = args.where;
+            deleteCount += 1;
+            const before = notifications.length;
+            for (let index = notifications.length - 1; index >= 0; index -= 1) {
+              const notification = notifications[index];
+              if (notification?.targetDateId === targetId && notification.readAt === null) {
+                notifications.splice(index, 1);
+              }
+            }
+            return { count: before - notifications.length };
+          },
+        },
+        changeLog: {
+          create: async (args: { data: Record<string, unknown> }) => {
+            auditAction = String(args.data.action);
+            auditCount += 1;
+            return args.data;
+          },
+        },
+      };
+      const transaction = mockTransaction(tx);
+      try {
+        const response = await fetchJson(
+          `${baseUrl}/api/supervision/targets/${targetId}/complete`,
+          { method: "PATCH", headers: headersFor(studentA) }
+        );
+        assert.equal(response.status, 200);
+        assert.equal((response.body.data as { status: string }).status, "COMPLETED");
+        assert.deepEqual(deleteWhere, { targetDateId: targetId, readAt: null });
+        assert.equal(notifications.length, 1);
+        assert.ok(notifications[0]?.readAt instanceof Date);
+        assert.equal(auditAction, "TARGET_DATE_COMPLETED");
+        const repeatedCompletion = await fetchJson(
+          `${baseUrl}/api/supervision/targets/${targetId}/complete`,
+          { method: "PATCH", headers: headersFor(studentA) }
+        );
+        assert.equal(repeatedCompletion.status, 200);
+        assert.equal(deleteCount, 1);
+        assert.equal(auditCount, 1);
+        const updateCompleted = await fetchJson(`${baseUrl}/api/supervision/targets/${targetId}`, {
+          method: "PATCH",
+          headers: headersFor(studentA),
+          body: JSON.stringify({
+            title: "Completed target",
+            targetAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+          }),
+        });
+        assert.equal(updateCompleted.status, 409);
+        assert.equal(
+          (transaction.options[0] as { isolationLevel?: string }).isolationLevel,
+          Prisma.TransactionIsolationLevel.Serializable
+        );
+      } finally {
+        transaction.restore();
+      }
+    });
+
+    it("does not allow a non-participant to complete a target", async () => {
+      const targetId = "30000000-0000-0000-0000-000000000036";
+      const supervisionId = "30000000-0000-0000-0000-000000000037";
+      let targetUpdated = false;
+      const tx = {
+        targetDate: {
+          findUnique: async () => ({
+            id: targetId,
+            supervisionId,
+            status: "OPEN",
+            supervision: { studentId: studentA.id, supervisorId: supervisorA.id },
+          }),
+        },
+        supervision: {
+          findUnique: async () => ({
+            id: "30000000-0000-0000-0000-000000000038",
+            studentId: studentB.id,
+            supervisorId: supervisorB.id,
+          }),
+        },
+        notification: {
+          deleteMany: async () => {
+            targetUpdated = true;
+            return { count: 0 };
+          },
+        },
+        changeLog: {
+          create: async () => {
+            targetUpdated = true;
+          },
+        },
+      };
+      const transaction = mockTransaction(tx);
+      try {
+        const response = await fetchJson(
+          `${baseUrl}/api/supervision/targets/${targetId}/complete`,
+          { method: "PATCH", headers: headersFor(studentB) }
+        );
+        assert.equal(response.status, 404);
+        assert.equal(targetUpdated, false);
       } finally {
         transaction.restore();
       }

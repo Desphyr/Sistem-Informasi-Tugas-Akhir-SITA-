@@ -324,6 +324,25 @@ export class SchedulingController {
     );
   }
 
+  async completeTargetDate(
+    request: AuthenticatedRequest,
+    response: ServerResponse,
+    id: string
+  ): Promise<void> {
+    const actor = await this.authorize(
+      request,
+      response,
+      [UserRole.STUDENT, UserRole.SUPERVISOR]
+    );
+    if (!actor) return;
+    if (!this.validatePathId(response, id)) return;
+    await this.execute(
+      response,
+      () => schedulingService.completeTargetDate(actor, id),
+      "Target bimbingan berhasil diselesaikan."
+    );
+  }
+
   async deleteTargetDate(
     request: AuthenticatedRequest,
     response: ServerResponse,
