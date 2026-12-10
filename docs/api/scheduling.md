@@ -353,8 +353,8 @@ Authorization: Bearer <token>
 ```
 
 Completing a target removes its unread deadline reminders, including reminders
-whose 24-hour availability time has already passed. Read notifications remain
-in history. Updates to completed targets return `409 Conflict`.
+whose 24-hour availability time has already passed. Read notification records
+are preserved. Updates to completed targets return `409 Conflict`.
 
 ### `DELETE /api/supervision/targets/{targetId}`
 
