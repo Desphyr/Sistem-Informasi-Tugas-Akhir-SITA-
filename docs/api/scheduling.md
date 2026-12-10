@@ -327,10 +327,34 @@ than 24 hours away, it is visible immediately.
   update it, and that creator must still be a participant in the supervision.
 - Success `200`: `data` contains the updated target; unread reminders are
   rescheduled to 24 hours before the new deadline.
-- Errors: `400`, `401`, `403`, `404`, `500`.
+- A completed target cannot be changed and returns `409 Conflict`.
+- Errors: `400`, `401`, `403`, `404`, `409`, `500`.
 
 Example: `PATCH /api/supervision/targets/{targetId}` with the target body
 shown above (without `supervisionId`).
+
+### `PATCH /api/supervision/targets/{targetId}/complete`
+
+- Authentication: required.
+- Roles: `STUDENT`, `SUPERVISOR`.
+- Request body/query: none.
+- Validation: caller must belong to the target's supervision. Completion is
+  one-way; calling the endpoint again for an already completed target returns
+  its current state without creating another audit entry.
+- Success `200`: `data` contains the target with `status: "COMPLETED"` and an
+  ISO 8601 `completedAt` timestamp.
+- Errors: `401`, `403`, `404`, `409`, `500`.
+
+Example:
+
+```http
+PATCH /api/supervision/targets/{targetId}/complete
+Authorization: Bearer <token>
+```
+
+Completing a target removes its unread deadline reminders, including reminders
+whose 24-hour availability time has already passed. Read notifications remain
+in history. Updates to completed targets return `409 Conflict`.
 
 ### `DELETE /api/supervision/targets/{targetId}`
 
@@ -352,9 +376,9 @@ Example: `DELETE /api/supervision/targets/{targetId}`.
 - Roles: `STUDENT`, `SUPERVISOR`.
 - Query: none.
 - Success `200`: `data` is the caller's unread notifications whose `availableAt`
-  has passed, ordered newest first. Schedule requests/responses are visible
-  immediately; deadline reminders become visible at the configured 24-hour
-  lead time.
+  has passed, ordered newest first. Deadline reminders are excluded when their
+  target is completed. Schedule requests/responses are visible immediately;
+  open-target reminders become visible at the configured 24-hour lead time.
 - Errors: `401`, `403`, `500`.
 
 Example: `GET /api/notifications`.
@@ -380,6 +404,6 @@ Example: `PATCH /api/notifications/{notificationId}/read`.
 - Email delivery is not configured in this repository; Sprint 2 notifications
   are in-app only. The client can retrieve active notifications by polling
   `GET /api/notifications`; no push/websocket delivery is implemented.
-- US-10 also calls for a notification when feedback is given. That trigger is
-  not wired in this sprint because the feedback workflow belongs to Sprint 3
-  (US-12) and does not exist on the backend yet.
+- US-10 feedback notifications are dependent on the US-12 feedback workflow by
+  product decision. The trigger is not implemented in this sprint because
+  that workflow does not exist on the backend yet.
