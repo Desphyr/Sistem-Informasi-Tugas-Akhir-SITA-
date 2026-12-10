@@ -3,27 +3,28 @@
 **Audit date:** 2026-12-10
 **Pull request:** [#35](https://github.com/Desphyr/Sistem-Informasi-Tugas-Akhir-SITA-/pull/35)
 **Audited PR head before remediation:** `d05731f8ca26ccc333ceb46a4023d793ff8760d7`
+**Code remediation commit pushed:** `5ccc61dafb8f3bddf9d14ca12792f1508f6821f5`
 **Base:** `backend` at `b0e0e02acbfd7ac306f1c976db6403a7f147ee11`
 **Scope:** US-07, US-08, US-09, US-10
 
 ## Recommendation
 
-**DO NOT MERGE yet.** The pending-slot visibility gap is fixed in the current
-remediation changes, but those changes are not yet committed. Completion
-reminders, existing-session time bounds, and the US-10 feedback notification
-still need product decisions or implementation. The required PostgreSQL
+**DO NOT MERGE yet.** The pending-slot visibility gap is fixed in commit
+`5ccc61dafb8f3bddf9d14ca12792f1508f6821f5`. Completion reminders,
+existing-session time bounds, and the US-10 feedback notification still need
+product decisions or implementation. The required PostgreSQL
 integration/concurrency run is also unavailable in this environment.
 
-The remediation changes only scheduling service behavior, its tests, the
-related API contract, and this report. No migration, issue, base-branch, or
-production-database changes have been made.
+The remediation is committed and pushed to the existing feature branch. It
+changes only scheduling service behavior, its tests, the related API contract,
+and this report. No migration, issue, base-branch, or production-database
+changes have been made.
 
 ## GitHub checks and PR state
 
-The PR targets `backend`, has the specified original head commit, contains 11
-changed files before remediation, is open, and has not been merged. GitHub
-reported `mergeable_state: clean`. All four check runs for the original head
-completed successfully:
+The PR targets `backend`, contains 11 scheduling implementation files plus
+this audit report, is open, and has not been merged. All four check runs for
+the original head completed successfully:
 
 | Check run | Result |
 |---|---|
@@ -32,10 +33,22 @@ completed successfully:
 | Frontend Typecheck & Build (run `48513327797`) | Success |
 | Backend Typecheck, Test & Build (run `48513327797`) | Success |
 
+For remediation commit `5ccc61d`, both GitHub workflow runs completed all checks
+successfully:
+
+| Check run | Result at report update |
+|---|---|
+| Backend Typecheck, Test & Build (`48516128445`) | Success |
+| Frontend Typecheck & Build (`48516128445`) | Success |
+| Backend Typecheck, Test & Build (`48516140674`) | Success |
+| Frontend Typecheck & Build (`48516140674`) | Success |
+
+This report update will create a report-only commit, which may cause checks to
+run again on the final PR head.
+
 The commit-status endpoint returned no legacy status contexts (`total_count: 0`,
-reported state `pending`). This was distinct from the four completed check
-runs. Remediation changes have not yet been pushed, so their GitHub check runs
-are not available in this report.
+reported state `pending`). This is distinct from the completed check runs. A
+report-only commit may cause GitHub to rerun checks on the final PR head.
 
 ## Code review
 
@@ -45,9 +58,9 @@ are not available in this report.
    completion state or completion timestamp
    (`backend/prisma/schema.prisma:130-143`). Reminder notifications are created
    for both participants at target creation
-   (`backend/src/modules/scheduling/scheduling.service.ts:618-644`), and the
+   (`backend/src/modules/scheduling/scheduling.service.ts:621-647`), and the
    notification query filters only by owner, unread state, and `availableAt`
-   (`backend/src/modules/scheduling/scheduling.service.ts:706-714`). There is no
+   (`backend/src/modules/scheduling/scheduling.service.ts:709-717`). There is no
    completion transition or query condition that can suppress a reminder for a
    completed task. Add/identify a completion lifecycle and cancel or suppress
    outstanding reminders transactionally; add tests for completion before and
@@ -84,8 +97,9 @@ are not available in this report.
 
 ### Positive findings
 
-- The exact PR diff is limited to 11 scheduling, migration, test, API-contract,
-  and architecture files; no unrelated frontend changes are part of this PR.
+- The code diff is limited to 11 scheduling, migration, test, API-contract, and
+  architecture files, plus this requested audit report; no unrelated frontend
+  changes are part of this PR.
 - The current remediation changes student availability filtering and covers
   pending-slot exclusion, stale-slot revalidation, and the concurrent-conflict
   response in focused tests.
