@@ -32,6 +32,28 @@ enum SessionStatus {
   CANCELLED
 }
 
+enum ScheduleRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  RESCHEDULE_PROPOSED
+  CANCELLED
+}
+
+enum TargetDateStatus {
+  OPEN
+  COMPLETED
+}
+
+enum NotificationType {
+  SCHEDULE_REQUESTED
+  SCHEDULE_APPROVED
+  SCHEDULE_REJECTED
+  SCHEDULE_RESCHEDULE_PROPOSED
+  SCHEDULE_RESCHEDULE_DECLINED
+  TARGET_DEADLINE
+}
+
 enum RevisionStatus {
   OPEN
   IN_PROGRESS
@@ -53,6 +75,8 @@ model User {
   availabilitySlots  AvailabilitySlot[]
   uploadedDocuments  Document[]         @relation("DocumentUploader")
   changeLogs         ChangeLog[]
+  targetDates        TargetDate[]       @relation("TargetDateCreator")
+  notifications      Notification[]
 
   @@map("users")
 }
@@ -68,20 +92,81 @@ model Supervision {
   student           User              @relation("Student", fields: [studentId], references: [id], onDelete: Restrict)
   sessions          Session[]
   documents         Document[]
+  scheduleRequests  ScheduleRequest[]
+  targetDates       TargetDate[]
 
   @@map("supervisions")
 }
 
 model AvailabilitySlot {
-  id           String             @id @default(uuid()) @db.Uuid
-  supervisorId String             @db.Uuid
-  startsAt     DateTime
-  endsAt       DateTime
-  status       AvailabilityStatus @default(AVAILABLE)
-  supervisor   User               @relation(fields: [supervisorId], references: [id], onDelete: Cascade)
+  id               String             @id @default(uuid()) @db.Uuid
+  supervisorId     String             @db.Uuid
+  startsAt         DateTime
+  endsAt           DateTime
+  status           AvailabilityStatus @default(AVAILABLE)
+  supervisor       User               @relation(fields: [supervisorId], references: [id], onDelete: Cascade)
+  scheduleRequests ScheduleRequest[]
 
   @@index([supervisorId, startsAt])
   @@map("availability_slots")
+}
+
+model ScheduleRequest {
+  id                 String                @id @default(uuid()) @db.Uuid
+  supervisionId      String                @db.Uuid
+  availabilitySlotId String?               @db.Uuid
+  startsAt           DateTime
+  endsAt             DateTime
+  topic              String
+  status             ScheduleRequestStatus @default(PENDING)
+  responseNote       String?
+  proposedStartsAt   DateTime?
+  proposedEndsAt     DateTime?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  supervision        Supervision           @relation(fields: [supervisionId], references: [id], onDelete: Cascade)
+  availabilitySlot   AvailabilitySlot?     @relation(fields: [availabilitySlotId], references: [id], onDelete: SetNull)
+
+  @@index([supervisionId, status, startsAt])
+  @@index([availabilitySlotId])
+  @@map("schedule_requests")
+}
+
+model TargetDate {
+  id            String           @id @default(uuid()) @db.Uuid
+  supervisionId String           @db.Uuid
+  createdById   String           @db.Uuid
+  title         String
+  targetAt      DateTime
+  status        TargetDateStatus @default(OPEN)
+  completedAt   DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  supervision   Supervision      @relation(fields: [supervisionId], references: [id], onDelete: Cascade)
+  createdBy     User             @relation("TargetDateCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  notifications Notification[]
+
+  @@index([supervisionId, targetAt])
+  @@map("target_dates")
+}
+
+model Notification {
+  id           String           @id @default(uuid()) @db.Uuid
+  userId       String           @db.Uuid
+  targetDateId String?          @db.Uuid
+  type         NotificationType
+  title        String
+  message      String
+  relatedId    String?          @db.Uuid
+  availableAt  DateTime         @default(now())
+  readAt       DateTime?
+  createdAt    DateTime         @default(now())
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targetDate   TargetDate?      @relation(fields: [targetDateId], references: [id], onDelete: Cascade)
+
+  @@index([userId, availableAt, readAt])
+  @@index([relatedId])
+  @@map("notifications")
 }
 
 model Session {
