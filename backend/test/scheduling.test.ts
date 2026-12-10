@@ -756,5 +756,66 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
         restoreSupervision();
       }
     });
+
+    it("reschedules only unread target reminders when a target date changes", async () => {
+      const targetId = "30000000-0000-0000-0000-000000000032";
+      const supervisionId = "30000000-0000-0000-0000-000000000033";
+      const updatedTargetAt = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000);
+      let reminderUpdate: { where: Record<string, unknown>; data: Record<string, unknown> } | undefined;
+      const tx = {
+        targetDate: {
+          findUnique: async () => ({
+            id: targetId,
+            createdById: studentA.id,
+            supervisionId,
+            supervision: { studentId: studentA.id, supervisorId: supervisorA.id },
+          }),
+          update: async () => ({
+            id: targetId,
+            title: "Updated target",
+            targetAt: updatedTargetAt,
+          }),
+        },
+        supervision: {
+          findUnique: async () => ({
+            id: supervisionId,
+            studentId: studentA.id,
+            supervisorId: supervisorA.id,
+          }),
+        },
+        notification: {
+          updateMany: async (args: {
+            where: Record<string, unknown>;
+            data: Record<string, unknown>;
+          }) => {
+            reminderUpdate = args;
+            return { count: 1 };
+          },
+        },
+        changeLog: {
+          create: async ({ data }: { data: Record<string, unknown> }) => data,
+        },
+      };
+      const transaction = mockTransaction(tx);
+      try {
+        const response = await fetchJson(`${baseUrl}/api/supervision/targets/${targetId}`, {
+          method: "PATCH",
+          headers: headersFor(studentA),
+          body: JSON.stringify({
+            title: "Updated target",
+            targetAt: updatedTargetAt.toISOString(),
+          }),
+        });
+        assert.equal(response.status, 200);
+        assert.deepEqual(reminderUpdate?.where, { targetDateId: targetId, readAt: null });
+        assert.equal("readAt" in (reminderUpdate?.data ?? {}), false);
+        assert.equal(
+          new Date(reminderUpdate?.data.availableAt as Date).getTime(),
+          updatedTargetAt.getTime() - 24 * 60 * 60 * 1000
+        );
+      } finally {
+        transaction.restore();
+      }
+    });
   });
 });

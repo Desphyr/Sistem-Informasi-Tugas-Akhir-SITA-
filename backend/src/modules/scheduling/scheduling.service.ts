@@ -675,12 +675,11 @@ export class SchedulingService {
         data: { title: input.title, targetAt: input.targetAt },
       });
       await tx.notification.updateMany({
-        where: { targetDateId: id },
+        where: { targetDateId: id, readAt: null },
         data: {
           title: "Pengingat target bimbingan",
           message: `Target "${updated.title}" akan jatuh tempo pada ${updated.targetAt.toISOString()}.`,
           availableAt: new Date(updated.targetAt.getTime() - REMINDER_LEAD_TIME_MS),
-          readAt: null,
         },
       });
       await writeAudit(tx, actor.sub, "target_date", id, "TARGET_DATE_UPDATED", {
