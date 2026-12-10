@@ -7,6 +7,7 @@ import { handleAuthorizationRoutes } from "./modules/authorization/authorization
 import { handleAuditRoutes } from "./modules/audit/audit.routes.js";
 import { handleUserRoutes } from "./modules/user/user.routes.js";
 import { handleSupervisionRoutes } from "./modules/supervision/supervision.routes.js";
+import { handleSchedulingRoutes } from "./modules/scheduling/scheduling.routes.js";
 import { sendJson } from "./utils/response.js";
 
 function applyCorsHeaders(request: IncomingMessage, response: ServerResponse): void {
@@ -45,31 +46,37 @@ export function createApplicationServer() {
         return;
       }
 
-      // 2. Dispatch Supervision & Thesis Title Routes (/api/admin/supervisions/*, /api/student/supervision, /api/lecturer/students, /api/supervisions/*)
+      // 2. Dispatch Sprint 2 scheduling, target-date, and notification routes
+      const handledByScheduling = await handleSchedulingRoutes(request, response);
+      if (handledByScheduling) {
+        return;
+      }
+
+      // 3. Dispatch Supervision & Thesis Title Routes
       const handledBySupervision = await handleSupervisionRoutes(request, response);
       if (handledBySupervision) {
         return;
       }
 
-      // 3. Dispatch Authorization / RBAC Routes
+      // 4. Dispatch Authorization / RBAC Routes
       const handledByRbac = await handleAuthorizationRoutes(request, response);
       if (handledByRbac) {
         return;
       }
 
-      // 4. Dispatch Audit Routes (/api/audit/*)
+      // 5. Dispatch Audit Routes (/api/audit/*)
       const handledByAudit = await handleAuditRoutes(request, response);
       if (handledByAudit) {
         return;
       }
 
-      // 5. Dispatch User Management Routes (/api/admin/users/*)
+      // 6. Dispatch User Management Routes (/api/admin/users/*)
       const handledByUser = await handleUserRoutes(request, response);
       if (handledByUser) {
         return;
       }
 
-      // 6. Health check endpoint
+      // 7. Health check endpoint
       if (request.method === "GET" && request.url === "/health") {
         try {
           await prisma.$queryRaw`SELECT 1`;
@@ -90,7 +97,7 @@ export function createApplicationServer() {
         return;
       }
 
-      // 4. Fallback 404 Not Found
+      // 8. Fallback 404 Not Found
       sendJson(response, 404, {
         statusCode: 404,
         error: "Not Found",
