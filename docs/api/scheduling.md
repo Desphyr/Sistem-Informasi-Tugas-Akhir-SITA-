@@ -67,8 +67,9 @@ Authorization: Bearer <token>
 - Roles: `STUDENT`.
 - Query: none.
 - Success `200`: `data` is an array of future `AVAILABLE` slots belonging only
-  to the caller's assigned supervisor. If the student has no assignment, the
-  array is empty.
+  to the caller's assigned supervisor. Slots linked to active schedule requests
+  (`PENDING`, `APPROVED`, or `RESCHEDULE_PROPOSED`) are excluded. If the student
+  has no assignment, the array is empty.
 - Errors: `401`, `403`, `500`.
 
 Example:
@@ -163,7 +164,9 @@ Propose an alternative time:
   characters; alternative timestamps must include a timezone, be in the future,
   and have `endsAt > startsAt`; duplicate/overlapping active requests are
   rejected. Slot identifiers must be valid UUIDs, belong to the assigned
-  supervisor, and still be available.
+  supervisor, and still be available when checked in the write transaction.
+  Concurrent requests for the same slot result in one successful request and
+  a `409 Conflict` for the other.
 - Success `201`: `data` contains the created request with status `PENDING`.
 - Errors: `400`, `401`, `403`, `404`, `409`, `500`.
 

@@ -160,20 +160,23 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
       assert.equal(forbidden.status, 403);
     });
 
-    it("limits a student's availability lookup to their assigned supervisor", async () => {
+    it("limits a student's availability lookup and hides slots with active requests", async () => {
       const expectedSupervision = {
         id: "30000000-0000-0000-0000-000000000010",
         studentId: studentA.id,
         supervisorId: supervisorA.id,
       };
       let queriedStudentId: string | undefined;
+      let activeRequestStatuses: string[] | undefined;
       const restoreAvailability = replaceMethod(
         prisma.availabilitySlot,
         "findMany",
         async (args: {
           where: { supervisor: { supervisedStudents: { some: { studentId?: string } } } };
+          scheduleRequests?: { none: { status: { in: string[] } } };
         }) => {
           queriedStudentId = args.where.supervisor.supervisedStudents.some.studentId;
+          activeRequestStatuses = args.where.scheduleRequests?.none.status.in;
           return [];
         }
       );
@@ -183,6 +186,7 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
         });
         assert.equal(response.status, 200);
         assert.equal(queriedStudentId, expectedSupervision.studentId);
+        assert.deepEqual(activeRequestStatuses, ["PENDING", "APPROVED", "RESCHEDULE_PROPOSED"]);
       } finally {
         restoreAvailability();
       }
@@ -339,6 +343,117 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
       } finally {
         transaction.restore();
         restoreSupervision();
+      }
+    });
+
+    it("allows only one of two concurrent requests for the same slot", async () => {
+      const slotId = "30000000-0000-0000-0000-000000000028";
+      const startsAt = new Date(Date.now() + 6 * 60 * 60 * 1000);
+      const endsAt = new Date(startsAt.getTime() + 60 * 60 * 1000);
+      const slot = {
+        id: slotId,
+        supervisorId: supervisorA.id,
+        startsAt,
+        endsAt,
+        status: "AVAILABLE",
+      };
+      const createdRequests: Array<Record<string, unknown>> = [];
+      let conflictChecks = 0;
+      let releaseConflictChecks!: () => void;
+      const bothConflictChecksComplete = new Promise<void>((resolve) => {
+        releaseConflictChecks = resolve;
+      });
+      const tx = {
+        supervision: {
+          findUnique: async ({ where }: { where: { studentId: string } }) => ({
+            id: `supervision-${where.studentId}`,
+            studentId: where.studentId,
+            supervisorId: supervisorA.id,
+          }),
+        },
+        availabilitySlot: {
+          findUnique: async () => slot,
+        },
+        scheduleRequest: {
+          findMany: async () => {
+            conflictChecks += 1;
+            if (conflictChecks === 2) {
+              releaseConflictChecks();
+            }
+            await bothConflictChecksComplete;
+            return [];
+          },
+          create: async ({ data }: { data: Record<string, unknown> }) => {
+            if (createdRequests.some((request) => request.availabilitySlotId === slotId)) {
+              throw new Prisma.PrismaClientKnownRequestError("Unique constraint failed.", {
+                code: "P2002",
+                clientVersion: "test",
+              });
+            }
+            const created = {
+              ...data,
+              id: "30000000-0000-0000-0000-000000000029",
+              status: "PENDING",
+              availabilitySlot: slot,
+            };
+            createdRequests.push(created);
+            return created;
+          },
+        },
+        notification: {
+          create: async ({ data }: { data: Record<string, unknown> }) => data,
+        },
+        changeLog: {
+          create: async ({ data }: { data: Record<string, unknown> }) => data,
+        },
+      };
+      const transaction = mockTransaction(tx);
+      const request = (student: SafeUser) =>
+        fetchJson(`${baseUrl}/api/student/schedule-requests`, {
+          method: "POST",
+          headers: headersFor(student),
+          body: JSON.stringify({ availabilitySlotId: slotId, topic: "Review bab 1" }),
+        });
+
+      try {
+        const responses = await Promise.all([request(studentA), request(studentB)]);
+        assert.deepEqual(responses.map((response) => response.status).sort(), [201, 409]);
+        assert.equal(createdRequests.length, 1);
+      } finally {
+        transaction.restore();
+      }
+    });
+
+    it("revalidates that a selected slot is still available before creating a request", async () => {
+      const slotId = "30000000-0000-0000-0000-000000000030";
+      const tx = {
+        supervision: {
+          findUnique: async () => ({
+            id: "30000000-0000-0000-0000-000000000031",
+            studentId: studentA.id,
+            supervisorId: supervisorA.id,
+          }),
+        },
+        availabilitySlot: {
+          findUnique: async () => ({
+            id: slotId,
+            supervisorId: supervisorA.id,
+            startsAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
+            endsAt: new Date(Date.now() + 3 * 60 * 60 * 1000),
+            status: "BOOKED",
+          }),
+        },
+      };
+      const transaction = mockTransaction(tx);
+      try {
+        const response = await fetchJson(`${baseUrl}/api/student/schedule-requests`, {
+          method: "POST",
+          headers: headersFor(studentA),
+          body: JSON.stringify({ availabilitySlotId: slotId, topic: "Review bab 1" }),
+        });
+        assert.equal(response.status, 409);
+      } finally {
+        transaction.restore();
       }
     });
 

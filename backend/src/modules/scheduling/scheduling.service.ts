@@ -216,6 +216,9 @@ export class SchedulingService {
         supervisor: { supervisedStudents: { some: { studentId } } },
         status: AvailabilityStatus.AVAILABLE,
         startsAt: { gt: new Date() },
+        scheduleRequests: {
+          none: { status: { in: ACTIVE_REQUEST_STATUSES } },
+        },
       },
       orderBy: { startsAt: "asc" },
     });
