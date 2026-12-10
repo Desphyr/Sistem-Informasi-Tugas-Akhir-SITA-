@@ -3,17 +3,19 @@
 **Audit date:** 2026-12-10
 **Pull request:** [#35](https://github.com/Desphyr/Sistem-Informasi-Tugas-Akhir-SITA-/pull/35)
 **Audited PR head before remediation:** `d05731f8ca26ccc333ceb46a4023d793ff8760d7`
-**Code remediation commit pushed:** `5ccc61dafb8f3bddf9d14ca12792f1508f6821f5`
+**Remediation commits pushed:** `5ccc61dafb8f3bddf9d14ca12792f1508f6821f5`,
+`28e458b873deb0460d4990c31d1069c601cda4b8`
 **Base:** `backend` at `b0e0e02acbfd7ac306f1c976db6403a7f147ee11`
 **Scope:** US-07, US-08, US-09, US-10
 
 ## Recommendation
 
-**DO NOT MERGE yet.** The pending-slot visibility gap is fixed in commit
-`5ccc61dafb8f3bddf9d14ca12792f1508f6821f5`. Completion reminders,
-existing-session time bounds, and the US-10 feedback notification still need
-product decisions or implementation. The required PostgreSQL
-integration/concurrency run is also unavailable in this environment.
+**DO NOT MERGE yet.** Pending-slot visibility is fixed in commit
+`5ccc61dafb8f3bddf9d14ca12792f1508f6821f5`; target reminder updates now
+preserve read state in `28e458b873deb0460d4990c31d1069c601cda4b8`.
+Completion reminders, existing-session time bounds, and the US-10 feedback
+notification still need product decisions or implementation. The required
+PostgreSQL integration/concurrency run is also unavailable in this environment.
 
 The remediation is committed and pushed to the existing feature branch. It
 changes only scheduling service behavior, its tests, the related API contract,
@@ -43,8 +45,16 @@ successfully:
 | Backend Typecheck, Test & Build (`48516140674`) | Success |
 | Frontend Typecheck & Build (`48516140674`) | Success |
 
-This report update will create a report-only commit, which may cause checks to
-run again on the final PR head.
+For code remediation commit `28e458b`, both push and pull-request workflow runs
+completed successfully:
+
+| Check run | Result |
+|---|---|
+| CI push (`48516677754`) | Success |
+| CI pull request (`48516687973`) | Success |
+
+The PR remained open with base `backend`. This report update will create a
+report-only commit, which may cause checks to run again on the final PR head.
 
 The commit-status endpoint returned no legacy status contexts (`total_count: 0`,
 reported state `pending`). This is distinct from the completed check runs. A
@@ -74,7 +84,7 @@ report-only commit may cause GitHub to rerun checks on the final PR head.
    PR. Implement the trigger when a feedback workflow is available, or obtain a
    product-approved scope/acceptance change before treating US-10 as complete.
 
-3. **RESOLVED in current working changes: pending slots are excluded from
+3. **RESOLVED: pending slots are excluded from
    student availability.** The student availability query now excludes slots
    linked to `PENDING`, `APPROVED`, or `RESCHEDULE_PROPOSED` requests
    (`backend/src/modules/scheduling/scheduling.service.ts:213-221`). Request
@@ -94,6 +104,11 @@ report-only commit may cause GitHub to rerun checks on the final PR head.
    scheduling data; if it does, include those records in conflict validation
    using a defined session duration/time-range rule and test it. This finding
    is conditional on the deployment's session data/usage.
+
+5. **Reminder read-state preservation is fixed.** Updating a target date now
+   reschedules only unread reminder notifications; it no longer resets the
+   read state of reminders already seen by either participant. A focused test
+   verifies that read reminders are untouched and unread reminders are updated.
 
 ### Positive findings
 
@@ -219,9 +234,10 @@ concurrency test passes. Conflict detection also omits existing `Session` rows
 
 The code sets `availableAt` to `targetAt - 24 hours`, and the notification list
 returns unread rows whose `availableAt` has passed. Targets less than 24 hours
-away are therefore immediately visible, as documented. Target updates also
-reschedule reminders. There is no completed state or suppression mechanism,
-which is a blocker for the requested completed-task behavior (finding 1).
+away are therefore immediately visible, as documented. Target updates now
+reschedule only unread reminders and preserve previously read reminders. There
+is still no completed state or suppression mechanism, which is a blocker for
+the requested completed-task behavior (finding 1).
 
 Schedule-request notifications are created for the supervisor on submission
 and for the student on supervisor decisions. Reschedule responses are
@@ -230,11 +246,12 @@ notified to the other participant. Feedback notifications are absent (finding
 
 ## Regression and local verification
 
-Executed from `backend/` after the current scheduling remediation:
+Executed from `backend/` after the reminder read-state fix:
 
 | Command | Result |
 |---|---|
-| `npm test` | Pass: 109 tests, 0 failures |
+| `node --test --import tsx test/scheduling.test.ts` | Pass: 18 tests, 0 failures |
+| `npm test` | Pass: 110 tests, 0 failures |
 | `npm run build` | Pass |
 | `npx prisma validate` | Pass |
 | `git diff --check origin/backend...HEAD` | Pass |
@@ -245,8 +262,8 @@ tests mock Prisma transactions and therefore are not PostgreSQL integration
 tests. No migration was executed, and no PostgreSQL integration test was run
 because there is no isolated test database.
 
-A targeted scan of the PR changes found no hard-coded secrets. The worktree was
-clean before this report was created.
+A targeted scan of the PR changes found no hard-coded secrets. The code and test changes were committed as `28e458b`. This report update
+records their successful GitHub checks; it is being committed separately.
 
 ## Blocker summary
 
