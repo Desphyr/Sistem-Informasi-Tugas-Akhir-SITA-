@@ -67,10 +67,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("sita:unauthorized", handleUnauthorized);
   }, [clearSession, loadProfile]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signIn = useCallback(async (identifier: string, password: string) => {
     const response = await apiRequest<LoginResponse>("/auth/login", {
       method: "POST",
-      body: jsonBody({ email, password }),
+      body: jsonBody({ identifier: identifier.trim(), password }),
     });
     const login = requireData(response);
     if (!login.token || login.tokenType.toLowerCase() !== "bearer") {

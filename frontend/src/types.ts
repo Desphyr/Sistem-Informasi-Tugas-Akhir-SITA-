@@ -52,6 +52,30 @@ export interface SupervisionParty {
   isActive: boolean;
 }
 
+export interface SupervisionParameter {
+  id: string;
+  key: string;
+  minVerifiedSessions: number;
+  requireLogbookNotes: boolean;
+  updatedById: string | null;
+  updatedAt: string;
+}
+
+export interface SupervisionEligibility {
+  minVerifiedSessions: number;
+  requireLogbookNotes: boolean;
+  totalSessions: number;
+  completedSessions: number;
+  verifiedSessions: number;
+  logbookFilledSessions: number;
+  remainingSessions: number;
+  isQuotaMet: boolean;
+  isLogbookComplete: boolean;
+  eligible: boolean;
+  status: "MEMENUHI" | "BELUM_MEMENUHI";
+  reasons: string[];
+}
+
 export interface Supervision {
   id: string;
   supervisorId: string;
@@ -61,4 +85,5 @@ export interface Supervision {
   startedAt: string;
   student?: SupervisionParty;
   supervisor?: SupervisionParty;
+  eligibility?: SupervisionEligibility;
 }

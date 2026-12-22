@@ -509,8 +509,9 @@ describe("US-05: Penetapan Dosen Pembimbing & Judul Sementara", () => {
   // =========================================================================
   describe("5. Pembaruan Judul Sementara (PATCH /api/admin/supervisions/:id/title)", () => {
     it("admin dapat memperbarui judul sementara dan tercatat di audit log", async () => {
+      const targetSupervisionId = "20000000-0000-0000-0000-000000000051";
       const existingSupervision = {
-        id: "sup-edit-01",
+        id: targetSupervisionId,
         studentId: studentUser.id,
         supervisorId: supervisorUser.id,
         thesisTitle: "Judul Lama Awal",
@@ -538,7 +539,7 @@ describe("US-05: Penetapan Dosen Pembimbing & Judul Sementara", () => {
 
       try {
         const { status, body } = await fetchJson(
-          `${baseUrl}/api/admin/supervisions/sup-edit-01/title`,
+          `${baseUrl}/api/admin/supervisions/${targetSupervisionId}/title`,
           {
             method: "PATCH",
             headers: makeAuthHeaders(adminToken),
@@ -563,13 +564,16 @@ describe("US-05: Penetapan Dosen Pembimbing & Judul Sementara", () => {
     });
 
     it("menolak mahasiswa yang mencoba mengubah judul melalui endpoint admin (403)", async () => {
-      const { status } = await fetchJson(`${baseUrl}/api/admin/supervisions/sup-edit-01/title`, {
-        method: "PATCH",
-        headers: makeAuthHeaders(studentToken),
-        body: JSON.stringify({
-          thesisTitle: "Upaya Mahasiswa Mengubah Judul Ilegal",
-        }),
-      });
+      const { status } = await fetchJson(
+        `${baseUrl}/api/admin/supervisions/20000000-0000-0000-0000-000000000051/title`,
+        {
+          method: "PATCH",
+          headers: makeAuthHeaders(studentToken),
+          body: JSON.stringify({
+            thesisTitle: "Upaya Mahasiswa Mengubah Judul Ilegal",
+          }),
+        }
+      );
 
       assert.equal(status, 403);
     });

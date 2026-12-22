@@ -19,19 +19,32 @@ export function validateLoginInput(payload: unknown): ValidationResult {
     };
   }
 
-  const { email, password } = payload as Record<string, unknown>;
+  const { email, identifier, password } = payload as Record<string, unknown>;
 
-  if (typeof email !== "string" || !email.trim()) {
+  const hasIdentifier = typeof identifier === "string";
+  const rawLogin = hasIdentifier ? identifier : email;
+
+  if (typeof rawLogin !== "string" || !rawLogin.trim()) {
     return {
       valid: false,
-      message: "Email wajib diisi.",
+      message: hasIdentifier ? "Email atau NIM/NIP wajib diisi." : "Email wajib diisi.",
     };
   }
 
-  if (!EMAIL_REGEX.test(email.trim())) {
+  const trimmedLogin = rawLogin.trim();
+  const isEmailInput = !hasIdentifier || trimmedLogin.includes("@");
+
+  if (isEmailInput && !EMAIL_REGEX.test(trimmedLogin)) {
     return {
       valid: false,
       message: "Format email tidak valid.",
+    };
+  }
+
+  if (hasIdentifier && !isEmailInput && trimmedLogin.length < 3) {
+    return {
+      valid: false,
+      message: "Nomor identitas (NIM/NIP) minimal 3 karakter.",
     };
   }
 
@@ -45,7 +58,7 @@ export function validateLoginInput(payload: unknown): ValidationResult {
   return {
     valid: true,
     data: {
-      email: email.trim().toLowerCase(),
+      email: isEmailInput ? trimmedLogin.toLowerCase() : trimmedLogin,
       password,
     },
   };

@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseJsonBody, sendJson } from "../../utils/response.js";
 import { validateLoginInput } from "./auth.validation.js";
 import { authService } from "./auth.service.js";
-import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.middleware.js";
+import { extractBearerToken, requireAuth, type AuthenticatedRequest } from "../../middleware/auth.middleware.js";
 import { authorizationService } from "../authorization/authorization.service.js";
 
 export class AuthController {
@@ -92,6 +92,11 @@ export class AuthController {
     const payload = await requireAuth(request, response);
     if (!payload) {
       return;
+    }
+
+    const token = extractBearerToken(request);
+    if (token) {
+      authService.revokeToken(token);
     }
 
     sendJson(response, 200, {
