@@ -13,9 +13,44 @@ on:
       - backend
 
 jobs:
-  backend:
-    name: Backend Typecheck, Test & Build
+  changes:
+    name: Detect Changed Areas
     runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - "backend/**"
+              - ".github/workflows/ci.yml"
+            frontend:
+              - "frontend/**"
+              - ".github/workflows/ci.yml"
+
+  backend:
+    name: Backend Typecheck, Test, Migration & Build
+    needs: changes
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/backend') || needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: sita_test
+          POSTGRES_USER: sita
+          POSTGRES_PASSWORD: sita_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -40,11 +75,21 @@ jobs:
       - name: Run backend tests
         run: npm test
 
+      - name: Verify Prisma migrations and seed on PostgreSQL 16
+        env:
+          DATABASE_URL: postgresql://sita:sita_test_password@localhost:5432/sita_test?schema=public
+          DIRECT_URL: postgresql://sita:sita_test_password@localhost:5432/sita_test?schema=public
+        run: |
+          npm run db:deploy
+          npm run db:seed
+
       - name: Build backend
         run: npm run build
 
   frontend:
     name: Frontend Typecheck & Build
+    needs: changes
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/backend') || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:

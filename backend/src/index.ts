@@ -8,6 +8,7 @@ import { handleAuditRoutes } from "./modules/audit/audit.routes.js";
 import { handleUserRoutes } from "./modules/user/user.routes.js";
 import { handleSupervisionRoutes } from "./modules/supervision/supervision.routes.js";
 import { handleSchedulingRoutes } from "./modules/scheduling/scheduling.routes.js";
+import { logError, logInfo } from "./utils/logger.js";
 import { sendJson } from "./utils/response.js";
 
 function applyCorsHeaders(request: IncomingMessage, response: ServerResponse): void {
@@ -86,7 +87,7 @@ export function createApplicationServer() {
             data: { status: "ok", database: "connected" },
           });
         } catch (error: unknown) {
-          console.error("Health check database query failed:", error);
+          logError("Health check database query failed", error, { path: "/health" });
           sendJson(response, 503, {
             statusCode: 503,
             error: "Service Unavailable",
@@ -104,7 +105,10 @@ export function createApplicationServer() {
         message: `Endpoint ${request.method} ${request.url} tidak ditemukan.`,
       });
     } catch (unexpectedError: unknown) {
-      console.error("Unexpected server error:", unexpectedError);
+      logError("Unexpected server error", unexpectedError, {
+        method: request.method,
+        url: request.url,
+      });
       sendJson(response, 500, {
         statusCode: 500,
         error: "Internal Server Error",
@@ -125,14 +129,14 @@ const isMainModule = Boolean(
 
 if (isMainModule && process.env.NODE_ENV !== "test") {
   server.listen(config.port, "0.0.0.0", () => {
-    console.info(`SITA backend listening on port ${config.port}.`);
+    logInfo("SITA backend listening", { port: config.port });
   });
 }
 
 async function shutdown(): Promise<void> {
   server.close(async (error) => {
     if (error) {
-      console.error("HTTP server shutdown failed:", error);
+      logError("HTTP server shutdown failed", error);
       process.exitCode = 1;
     }
 

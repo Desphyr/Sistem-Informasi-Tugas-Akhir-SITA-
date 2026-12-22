@@ -19,6 +19,8 @@ services:
   backend:
     build:
       context: ./backend
+      target: builder
+    command: ["npm", "run", "dev"]
     restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-sita}:${POSTGRES_PASSWORD:-sita_dev_password}@db:5432/${POSTGRES_DB:-sita}?schema=public}
