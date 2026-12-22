@@ -19,11 +19,10 @@ export interface CreateScheduleRequestInput {
   topic: string;
 }
 
-export interface RespondScheduleRequestInput {
-  decision: "APPROVE" | "REJECT" | "RESCHEDULE";
-  note?: string;
-  startsAt?: Date;
-  endsAt?: Date;
+export interface UpdateScheduleRequestInput {
+  startsAt: Date;
+  endsAt: Date;
+  topic: string;
 }
 
 export interface TargetDateInput {
@@ -101,54 +100,23 @@ export function validateCreateScheduleRequestInput(
   };
 }
 
-export function validateRespondScheduleRequestInput(
+export function validateUpdateScheduleRequestInput(
   body: unknown
-): ValidationResult<RespondScheduleRequestInput> {
+): ValidationResult<UpdateScheduleRequestInput> {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { valid: false, message: "Request body harus berupa JSON object." };
   }
-
   const input = body as Record<string, unknown>;
-  if (!["APPROVE", "REJECT", "RESCHEDULE"].includes(String(input.decision))) {
-    return { valid: false, message: "decision harus APPROVE, REJECT, atau RESCHEDULE." };
+  if (typeof input.topic !== "string" || input.topic.trim().length < 3 || input.topic.trim().length > 500) {
+    return { valid: false, message: "topic wajib berisi 3 sampai 500 karakter." };
   }
-
-  const decision = input.decision as RespondScheduleRequestInput["decision"];
-  const note = input.note;
-  if (note !== undefined && (typeof note !== "string" || note.trim().length > 1000)) {
-    return { valid: false, message: "note harus berupa teks dengan panjang maksimal 1000 karakter." };
-  }
-  if (decision !== "APPROVE" && (typeof note !== "string" || note.trim().length === 0)) {
-    return { valid: false, message: "note wajib diisi untuk penolakan atau usulan jadwal ulang." };
-  }
-
-  if (decision === "RESCHEDULE") {
-    const startsAt = parseIsoDateTime(input.startsAt);
-    const endsAt = parseIsoDateTime(input.endsAt);
-    const error = validateTimeRange(startsAt, endsAt);
-    if (error) {
-      return { valid: false, message: error };
-    }
-    return {
-      valid: true,
-      data: {
-        decision,
-        note: (note as string).trim(),
-        startsAt: startsAt as Date,
-        endsAt: endsAt as Date,
-      },
-    };
-  }
-
-  if (input.startsAt !== undefined || input.endsAt !== undefined) {
-    return { valid: false, message: "startsAt dan endsAt hanya dapat diisi untuk decision RESCHEDULE." };
-  }
+  const startsAt = parseIsoDateTime(input.startsAt);
+  const endsAt = parseIsoDateTime(input.endsAt);
+  const error = validateTimeRange(startsAt, endsAt);
+  if (error) return { valid: false, message: error };
   return {
     valid: true,
-    data: {
-      decision,
-      ...(typeof note === "string" ? { note: note.trim() } : {}),
-    },
+    data: { startsAt: startsAt as Date, endsAt: endsAt as Date, topic: input.topic.trim() },
   };
 }
 
@@ -209,7 +177,7 @@ export function validateScheduleStatus(value: string | null): ValidationResult<S
   if (value === null) {
     return { valid: true, data: undefined };
   }
-  if (Object.values(ScheduleRequestStatus).includes(value as ScheduleRequestStatus)) {
+  if (value === "SCHEDULED" || value === "CANCELLED") {
     return { valid: true, data: value as ScheduleRequestStatus };
   }
   return { valid: false, message: "status bukan status permintaan jadwal yang valid." };
