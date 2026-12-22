@@ -9,6 +9,7 @@ import { handleUserRoutes } from "./modules/user/user.routes.js";
 import { handleSupervisionRoutes } from "./modules/supervision/supervision.routes.js";
 import { handleSchedulingRoutes } from "./modules/scheduling/scheduling.routes.js";
 import { logError, logInfo } from "./utils/logger.js";
+import { handleSessionRoutes } from "./modules/session/session.routes.js";
 import { sendJson } from "./utils/response.js";
 
 function applyCorsHeaders(request: IncomingMessage, response: ServerResponse): void {
@@ -53,31 +54,37 @@ export function createApplicationServer() {
         return;
       }
 
-      // 3. Dispatch Supervision & Thesis Title Routes
+      // 3. Dispatch Sprint 3 supervision-session routes
+      const handledBySessions = await handleSessionRoutes(request, response);
+      if (handledBySessions) {
+        return;
+      }
+
+      // 4. Dispatch Supervision & Thesis Title Routes
       const handledBySupervision = await handleSupervisionRoutes(request, response);
       if (handledBySupervision) {
         return;
       }
 
-      // 4. Dispatch Authorization / RBAC Routes
+      // 5. Dispatch Authorization / RBAC Routes
       const handledByRbac = await handleAuthorizationRoutes(request, response);
       if (handledByRbac) {
         return;
       }
 
-      // 5. Dispatch Audit Routes (/api/audit/*)
+      // 6. Dispatch Audit Routes (/api/audit/*)
       const handledByAudit = await handleAuditRoutes(request, response);
       if (handledByAudit) {
         return;
       }
 
-      // 6. Dispatch User Management Routes (/api/admin/users/*)
+      // 7. Dispatch User Management Routes (/api/admin/users/*)
       const handledByUser = await handleUserRoutes(request, response);
       if (handledByUser) {
         return;
       }
 
-      // 7. Health check endpoint
+      // 8. Health check endpoint
       if (request.method === "GET" && request.url === "/health") {
         try {
           await prisma.$queryRaw`SELECT 1`;
@@ -98,7 +105,7 @@ export function createApplicationServer() {
         return;
       }
 
-      // 8. Fallback 404 Not Found
+      // 9. Fallback 404 Not Found
       sendJson(response, 404, {
         statusCode: 404,
         error: "Not Found",

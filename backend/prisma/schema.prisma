@@ -32,7 +32,19 @@ enum SessionStatus {
   CANCELLED
 }
 
+enum SessionModality {
+  ONLINE
+  OFFLINE
+}
+
+enum SessionVerificationStatus {
+  MENUNGGU_VERIFIKASI
+  TERVERIFIKASI
+  PERLU_PERBAIKAN
+}
+
 enum ScheduleRequestStatus {
+  SCHEDULED
   PENDING
   APPROVED
   REJECTED
@@ -51,6 +63,7 @@ enum NotificationType {
   SCHEDULE_REJECTED
   SCHEDULE_RESCHEDULE_PROPOSED
   SCHEDULE_RESCHEDULE_DECLINED
+  SESSION_FEEDBACK
   TARGET_DEADLINE
 }
 
@@ -77,6 +90,8 @@ model User {
   changeLogs         ChangeLog[]
   targetDates        TargetDate[]       @relation("TargetDateCreator")
   notifications      Notification[]
+  submittedSessions  Session[]          @relation("SessionSubmitter")
+  verifiedSessions   Session[]          @relation("SessionVerifier")
 
   @@map("users")
 }
@@ -126,6 +141,7 @@ model ScheduleRequest {
   updatedAt          DateTime              @updatedAt
   supervision        Supervision           @relation(fields: [supervisionId], references: [id], onDelete: Cascade)
   availabilitySlot   AvailabilitySlot?     @relation(fields: [availabilitySlotId], references: [id], onDelete: SetNull)
+  session            Session?
 
   @@index([supervisionId, status, startsAt])
   @@index([availabilitySlotId])
@@ -170,18 +186,35 @@ model Notification {
 }
 
 model Session {
-  id            String         @id @default(uuid()) @db.Uuid
-  supervisionId String         @db.Uuid
-  scheduledAt   DateTime
-  status        SessionStatus  @default(SCHEDULED)
-  logbookNotes  String?        @map("logbook_notes")
-  isVerified    Boolean        @default(false) @map("is_verified")
-  createdAt     DateTime       @default(now())
-  supervision   Supervision    @relation(fields: [supervisionId], references: [id], onDelete: Cascade)
-  revisionItems RevisionItem[]
-  documents     Document[]
+  id                 String                    @id @default(uuid()) @db.Uuid
+  supervisionId      String                    @db.Uuid
+  scheduleRequestId  String?                   @unique @map("schedule_request_id") @db.Uuid
+  scheduledAt        DateTime
+  modality           SessionModality
+  topic              String
+  discussionSummary  String                    @map("discussion_summary")
+  supervisorGuidance String                    @map("supervisor_guidance")
+  followUp           String                    @map("follow_up")
+  status             SessionStatus             @default(SCHEDULED)
+  verificationStatus SessionVerificationStatus @default(MENUNGGU_VERIFIKASI) @map("verification_status")
+  logbookNotes       String?                   @map("logbook_notes")
+  isVerified         Boolean                   @default(false) @map("is_verified")
+  submittedById      String?                   @map("submitted_by_id") @db.Uuid
+  submittedAt        DateTime                  @default(now()) @map("submitted_at")
+  supervisorFeedback String?                   @map("supervisor_feedback")
+  verifiedById       String?                   @map("verified_by_id") @db.Uuid
+  verifiedAt         DateTime?                 @map("verified_at")
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  supervision        Supervision               @relation(fields: [supervisionId], references: [id], onDelete: Cascade)
+  scheduleRequest    ScheduleRequest?          @relation(fields: [scheduleRequestId], references: [id], onDelete: SetNull)
+  submittedBy        User?                     @relation("SessionSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  verifiedBy         User?                     @relation("SessionVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  revisionItems      RevisionItem[]
+  documents          Document[]
 
   @@index([supervisionId, scheduledAt])
+  @@index([supervisionId, verificationStatus, scheduledAt])
   @@map("sessions")
 }
 

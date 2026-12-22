@@ -10,7 +10,7 @@ import { authService, type SafeUser } from "../src/modules/auth/auth.service.js"
 import { prisma } from "../src/config/prisma.js";
 import {
   validateCreateScheduleRequestInput,
-  validateRespondScheduleRequestInput,
+  validateUpdateScheduleRequestInput,
   validateTimeRangeInput,
 } from "../src/modules/scheduling/scheduling.validation.js";
 
@@ -132,14 +132,15 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
       );
     });
 
-    it("requires a reason and alternative times for the matching supervisor decision", () => {
-      assert.equal(validateRespondScheduleRequestInput({ decision: "REJECT" }).valid, false);
+    it("requires a topic and valid future time range for schedule updates", () => {
+      assert.equal(validateUpdateScheduleRequestInput({ topic: "ok", startsAt: "2030-01-01T10:00:00Z", endsAt: "2030-01-01T11:00:00Z" }).valid, false);
       assert.equal(
-        validateRespondScheduleRequestInput({
-          decision: "RESCHEDULE",
-          note: "Ada agenda lain",
+        validateUpdateScheduleRequestInput({
+          topic: "Review bab hasil",
+          startsAt: "2030-01-01T10:00:00Z",
+          endsAt: "2030-01-01T11:00:00Z",
         }).valid,
-        false
+        true
       );
     });
   });
@@ -186,7 +187,7 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
         });
         assert.equal(response.status, 200);
         assert.equal(queriedStudentId, expectedSupervision.studentId);
-        assert.deepEqual(activeRequestStatuses, ["PENDING", "APPROVED", "RESCHEDULE_PROPOSED"]);
+        assert.deepEqual(activeRequestStatuses, ["SCHEDULED", "PENDING", "APPROVED", "RESCHEDULE_PROPOSED"]);
       } finally {
         restoreAvailability();
       }
@@ -377,6 +378,11 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
         },
         availabilitySlot: {
           findUnique: async () => slot,
+          update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => ({
+            ...slot,
+            id: where.id,
+            ...data,
+          }),
         },
         scheduleRequest: {
           findMany: async () => {
@@ -397,7 +403,7 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
             const created = {
               ...data,
               id: "30000000-0000-0000-0000-000000000029",
-              status: "PENDING",
+              status: "SCHEDULED",
               availabilitySlot: slot,
             };
             createdRequests.push(created);
@@ -482,7 +488,7 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
           create: async (args: { data: Record<string, unknown> }) => ({
             ...args.data,
             id: requestId,
-            status: "PENDING",
+            status: "SCHEDULED",
             createdAt: new Date(),
           }),
         },
@@ -511,7 +517,7 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
           }),
         });
         assert.equal(response.status, 201);
-        assert.equal((response.body.data as { status: string }).status, "PENDING");
+        assert.equal((response.body.data as { status: string }).status, "SCHEDULED");
         assert.equal(notifications.length, 1);
         assert.equal(notifications[0]?.userId, supervisorA.id);
         assert.equal(audits[0]?.actorId, studentA.id);
@@ -522,7 +528,7 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
       }
     });
 
-    it("books the selected slot when a supervisor approves a request", async () => {
+    it("lets a supervisor update a recorded schedule", async () => {
       const requestId = "30000000-0000-0000-0000-000000000024";
       const slotId = "30000000-0000-0000-0000-000000000025";
       const startsAt = new Date(Date.now() + 5 * 60 * 60 * 1000);
@@ -541,6 +547,8 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
       const tx = {
         scheduleRequest: {
           findUnique: async () => requestRecord,
+          findMany: async () => [],
+          findMany: async () => [],
           findMany: async () => [],
           update: async (args: { data: Record<string, unknown> }) => ({
             ...requestRecord,
@@ -572,18 +580,22 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
           {
             method: "PATCH",
             headers: headersFor(supervisorA),
-            body: JSON.stringify({ decision: "APPROVE" }),
+            body: JSON.stringify({
+              startsAt: startsAt.toISOString(),
+              endsAt: endsAt.toISOString(),
+              topic: "Review bab hasil",
+            }),
           }
         );
         assert.equal(response.status, 200);
-        assert.equal((response.body.data as { status: string }).status, "APPROVED");
-        assert.equal(slotStatus, "BOOKED");
+        assert.equal((response.body.data as { status: string }).status, "SCHEDULED");
+        assert.equal(slotStatus, "AVAILABLE");
       } finally {
         transaction.restore();
       }
     });
 
-    it("supports supervisor rescheduling and student acceptance of the proposed time", async () => {
+    it("supports a student updating a recorded schedule", async () => {
       const initialStart = new Date(Date.now() + 4 * 60 * 60 * 1000);
       const initialEnd = new Date(initialStart.getTime() + 60 * 60 * 1000);
       const proposedStart = new Date(Date.now() + 8 * 60 * 60 * 1000);
@@ -592,7 +604,7 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
       let requestState: Record<string, unknown> = {
         id: requestId,
         supervisionId: "30000000-0000-0000-0000-000000000022",
-        availabilitySlotId: "30000000-0000-0000-0000-000000000023",
+        availabilitySlotId: null,
         startsAt: initialStart,
         endsAt: initialEnd,
         topic: "Review rancangan",
@@ -626,47 +638,32 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
             method: "PATCH",
             headers: headersFor(supervisorA),
             body: JSON.stringify({
-              decision: "RESCHEDULE",
-              note: "Mohon pilih waktu alternatif.",
               startsAt: proposedStart.toISOString(),
               endsAt: proposedEnd.toISOString(),
+              topic: "Review rancangan",
             }),
           }
         );
         assert.equal(proposal.status, 200);
-        assert.equal((proposal.body.data as { status: string }).status, "RESCHEDULE_PROPOSED");
-
-        const accepted = await fetchJson(
-          `${baseUrl}/api/student/schedule-requests/${requestId}/accept-reschedule`,
-          {
-            method: "POST",
-            headers: headersFor(studentA),
-          }
-        );
-        assert.equal(accepted.status, 200);
-        const acceptedRequest = accepted.body.data as {
-          status: string;
-          startsAt: Date;
-          availabilitySlotId: string | null;
-        };
-        assert.equal(acceptedRequest.status, "APPROVED");
-        assert.equal(new Date(acceptedRequest.startsAt).getTime(), proposedStart.getTime());
-        assert.equal(acceptedRequest.availabilitySlotId, null);
+        assert.equal((proposal.body.data as { status: string }).status, "SCHEDULED");
       } finally {
         transaction.restore();
       }
     });
 
-    it("lets a student decline a proposed reschedule and releases its active request", async () => {
+    it("lets a student update a recorded schedule", async () => {
       const requestId = "30000000-0000-0000-0000-000000000027";
       const requestRecord: Record<string, unknown> = {
         id: requestId,
-        status: "RESCHEDULE_PROPOSED",
+        status: "SCHEDULED",
+        startsAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
+        availabilitySlotId: null,
         supervision: { studentId: studentA.id, supervisorId: supervisorA.id },
       };
       const tx = {
         scheduleRequest: {
           findUnique: async () => requestRecord,
+          findMany: async () => [],
           update: async (args: { data: Record<string, unknown> }) => ({
             ...requestRecord,
             ...args.data,
@@ -682,11 +679,19 @@ describe("Sprint 2 scheduling, target dates, and notifications", () => {
       const transaction = mockTransaction(tx);
       try {
         const response = await fetchJson(
-          `${baseUrl}/api/student/schedule-requests/${requestId}/decline-reschedule`,
-          { method: "POST", headers: headersFor(studentA) }
+          `${baseUrl}/api/student/schedule-requests/${requestId}`,
+          {
+            method: "PATCH",
+            headers: headersFor(studentA),
+            body: JSON.stringify({
+              startsAt: new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString(),
+              endsAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
+              topic: "Review revisi",
+            }),
+          }
         );
         assert.equal(response.status, 200);
-        assert.equal((response.body.data as { status: string }).status, "CANCELLED");
+        assert.equal((response.body.data as { status: string }).status, "SCHEDULED");
       } finally {
         transaction.restore();
       }
