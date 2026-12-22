@@ -10,12 +10,13 @@ import { prisma } from "../../config/prisma.js";
 import type { TokenPayload } from "../auth/auth.service.js";
 import type {
   CreateScheduleRequestInput,
-  RespondScheduleRequestInput,
   TargetDateInput,
   TimeRangeInput,
+  UpdateScheduleRequestInput,
 } from "./scheduling.validation.js";
 
 const ACTIVE_REQUEST_STATUSES = [
+  ScheduleRequestStatus.SCHEDULED,
   ScheduleRequestStatus.PENDING,
   ScheduleRequestStatus.APPROVED,
   ScheduleRequestStatus.RESCHEDULE_PROPOSED,
@@ -339,15 +340,25 @@ export class SchedulingService {
           startsAt,
           endsAt,
           topic: input.topic,
+          status: ScheduleRequestStatus.SCHEDULED,
         },
         include: { availabilitySlot: true },
       });
+      if (input.availabilitySlotId) {
+        await this.reserveAvailability(
+          tx,
+          supervision.supervisorId,
+          startsAt,
+          endsAt,
+          input.availabilitySlotId
+        );
+      }
       await createNotification(
         tx,
         supervision.supervisorId,
         NotificationType.SCHEDULE_REQUESTED,
-        "Pengajuan jadwal bimbingan baru",
-        `Mahasiswa mengajukan bimbingan: ${created.topic}`,
+        "Rencana jadwal bimbingan dicatat",
+        `Mahasiswa mencatat bimbingan: ${created.topic}`,
         created.id
       );
       await writeAudit(tx, studentId, "schedule_request", created.id, "SCHEDULE_REQUESTED", {
@@ -387,173 +398,54 @@ export class SchedulingService {
     });
   }
 
-  async respondScheduleRequest(
-    supervisorId: string,
+  async updateScheduleRequest(
+    actor: TokenPayload,
     id: string,
-    input: RespondScheduleRequestInput
+    input: UpdateScheduleRequestInput
   ) {
     return this.inTransaction(async (tx) => {
       const request = await tx.scheduleRequest.findUnique({
         where: { id },
         include: { supervision: true, availabilitySlot: true },
       });
-      if (!request || request.supervision.supervisorId !== supervisorId) {
-        throw new SchedulingError(404, "Permintaan jadwal tidak ditemukan.");
+      if (!request) {
+        throw new SchedulingError(404, "Jadwal bimbingan tidak ditemukan.");
       }
-      if (request.status !== ScheduleRequestStatus.PENDING) {
-        throw new SchedulingError(409, "Hanya permintaan berstatus PENDING yang dapat diproses.");
+      const isParticipant =
+        (actor.role === UserRole.STUDENT && request.supervision.studentId === actor.sub) ||
+        (actor.role === UserRole.SUPERVISOR && request.supervision.supervisorId === actor.sub);
+      if (!isParticipant) {
+        throw new SchedulingError(404, "Jadwal bimbingan tidak dapat diakses.");
       }
-
-      let updated;
-      if (input.decision === "APPROVE") {
-        await this.assertNoScheduleConflict(
-          tx,
-          supervisorId,
-          request.startsAt,
-          request.endsAt,
-          request.id
-        );
-        await this.reserveAvailability(
-          tx,
-          supervisorId,
-          request.startsAt,
-          request.endsAt,
-          request.availabilitySlotId ?? undefined
-        );
-        updated = await tx.scheduleRequest.update({
-          where: { id },
-          data: { status: ScheduleRequestStatus.APPROVED, responseNote: input.note ?? null },
-          include: { availabilitySlot: true },
-        });
-      } else if (input.decision === "REJECT") {
-        updated = await tx.scheduleRequest.update({
-          where: { id },
-          data: { status: ScheduleRequestStatus.REJECTED, responseNote: input.note },
-          include: { availabilitySlot: true },
-        });
-      } else {
-        const startsAt = input.startsAt;
-        const endsAt = input.endsAt;
-        if (!startsAt || !endsAt) {
-          throw new SchedulingError(400, "Waktu alternatif wajib diisi untuk usulan jadwal ulang.");
-        }
-        await this.assertNoScheduleConflict(tx, supervisorId, startsAt, endsAt, request.id);
-        updated = await tx.scheduleRequest.update({
-          where: { id },
-          data: {
-            status: ScheduleRequestStatus.RESCHEDULE_PROPOSED,
-            responseNote: input.note,
-            proposedStartsAt: startsAt,
-            proposedEndsAt: endsAt,
-          },
-          include: { availabilitySlot: true },
-        });
+      if (request.status === ScheduleRequestStatus.CANCELLED) {
+        throw new SchedulingError(409, "Jadwal yang dibatalkan tidak dapat diperbarui.");
       }
-
-      const notificationType =
-        input.decision === "APPROVE"
-          ? NotificationType.SCHEDULE_APPROVED
-          : input.decision === "REJECT"
-            ? NotificationType.SCHEDULE_REJECTED
-            : NotificationType.SCHEDULE_RESCHEDULE_PROPOSED;
-      await createNotification(
-        tx,
-        request.supervision.studentId,
-        notificationType,
-        input.decision === "APPROVE"
-          ? "Jadwal bimbingan disetujui"
-          : input.decision === "REJECT"
-            ? "Pengajuan jadwal bimbingan ditolak"
-            : "Dosen mengusulkan jadwal ulang",
-        input.note ?? "Permintaan jadwal bimbingan Anda telah disetujui.",
-        request.id
-      );
-      await writeAudit(tx, supervisorId, "schedule_request", id, `SCHEDULE_${input.decision}`, {
-        status: updated.status,
-        note: input.note ?? null,
-        ...(input.startsAt ? { proposedStartsAt: input.startsAt.toISOString() } : {}),
-      });
-      return updated;
-    });
-  }
-
-  async acceptReschedule(studentId: string, id: string) {
-    return this.inTransaction(async (tx) => {
-      const request = await tx.scheduleRequest.findUnique({
-        where: { id },
-        include: { supervision: true },
-      });
-      if (!request || request.supervision.studentId !== studentId) {
-        throw new SchedulingError(404, "Permintaan jadwal tidak ditemukan.");
+      if (request.startsAt <= new Date() && request.status === ScheduleRequestStatus.SCHEDULED) {
+        throw new SchedulingError(409, "Jadwal yang sudah lewat hanya dapat ditelusuri.");
       }
-      if (
-        request.status !== ScheduleRequestStatus.RESCHEDULE_PROPOSED ||
-        !request.proposedStartsAt ||
-        !request.proposedEndsAt
-      ) {
-        throw new SchedulingError(409, "Tidak ada usulan jadwal ulang yang dapat diterima.");
-      }
-      if (request.proposedStartsAt <= new Date()) {
-        throw new SchedulingError(409, "Waktu alternatif yang diusulkan sudah berlalu.");
-      }
-
       await this.assertNoScheduleConflict(
         tx,
         request.supervision.supervisorId,
-        request.proposedStartsAt,
-        request.proposedEndsAt,
+        input.startsAt,
+        input.endsAt,
         request.id
       );
-      await this.reserveAvailability(
-        tx,
-        request.supervision.supervisorId,
-        request.proposedStartsAt,
-        request.proposedEndsAt
-      );
-      const updated = await tx.scheduleRequest.update({
-        where: { id },
-        data: {
-          availabilitySlotId: null,
-          startsAt: request.proposedStartsAt,
-          endsAt: request.proposedEndsAt,
-          proposedStartsAt: null,
-          proposedEndsAt: null,
-          status: ScheduleRequestStatus.APPROVED,
-        },
-        include: { availabilitySlot: true },
-      });
-      await createNotification(
-        tx,
-        request.supervision.supervisorId,
-        NotificationType.SCHEDULE_APPROVED,
-        "Mahasiswa menerima jadwal ulang",
-        "Mahasiswa telah menyetujui waktu bimbingan alternatif.",
-        request.id
-      );
-      await writeAudit(tx, studentId, "schedule_request", id, "SCHEDULE_RESCHEDULE_ACCEPTED", {
-        startsAt: updated.startsAt.toISOString(),
-        endsAt: updated.endsAt.toISOString(),
-      });
-      return updated;
-    });
-  }
 
-  async declineReschedule(studentId: string, id: string) {
-    return this.inTransaction(async (tx) => {
-      const request = await tx.scheduleRequest.findUnique({
-        where: { id },
-        include: { supervision: true },
-      });
-      if (!request || request.supervision.studentId !== studentId) {
-        throw new SchedulingError(404, "Permintaan jadwal tidak ditemukan.");
-      }
-      if (request.status !== ScheduleRequestStatus.RESCHEDULE_PROPOSED) {
-        throw new SchedulingError(409, "Tidak ada usulan jadwal ulang yang dapat ditolak.");
+      if (request.availabilitySlotId) {
+        await tx.availabilitySlot.update({
+          where: { id: request.availabilitySlotId },
+          data: { status: AvailabilityStatus.AVAILABLE },
+        });
       }
       const updated = await tx.scheduleRequest.update({
         where: { id },
         data: {
-          status: ScheduleRequestStatus.CANCELLED,
+          startsAt: input.startsAt,
+          endsAt: input.endsAt,
+          topic: input.topic,
+          status: ScheduleRequestStatus.SCHEDULED,
+          availabilitySlotId: null,
+          responseNote: null,
           proposedStartsAt: null,
           proposedEndsAt: null,
         },
@@ -561,14 +453,18 @@ export class SchedulingService {
       });
       await createNotification(
         tx,
-        request.supervision.supervisorId,
-        NotificationType.SCHEDULE_RESCHEDULE_DECLINED,
-        "Mahasiswa menolak usulan jadwal ulang",
-        "Mahasiswa menolak waktu alternatif. Silakan buat pengajuan jadwal baru.",
+        actor.role === UserRole.STUDENT
+          ? request.supervision.supervisorId
+          : request.supervision.studentId,
+        NotificationType.SCHEDULE_REQUESTED,
+        "Jadwal bimbingan diperbarui",
+        `Waktu bimbingan diperbarui menjadi ${input.startsAt.toISOString()}.`,
         request.id
       );
-      await writeAudit(tx, studentId, "schedule_request", id, "SCHEDULE_RESCHEDULE_DECLINED", {
-        status: updated.status,
+      await writeAudit(tx, actor.sub, "schedule_request", id, "SCHEDULE_UPDATED", {
+        startsAt: input.startsAt.toISOString(),
+        endsAt: input.endsAt.toISOString(),
+        topic: input.topic,
       });
       return updated;
     });

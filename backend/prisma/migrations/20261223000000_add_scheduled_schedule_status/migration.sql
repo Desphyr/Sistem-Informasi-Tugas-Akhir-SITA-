@@ -1,0 +1,1 @@
+ALTER TYPE "ScheduleRequestStatus" ADD VALUE IF NOT EXISTS 'SCHEDULED';

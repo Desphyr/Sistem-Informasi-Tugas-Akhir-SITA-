@@ -7,7 +7,7 @@ import type { TokenPayload } from "../auth/auth.service.js";
 import { schedulingService, SchedulingError } from "./scheduling.service.js";
 import {
   validateCreateScheduleRequestInput,
-  validateRespondScheduleRequestInput,
+  validateUpdateScheduleRequestInput,
   validateScheduleStatus,
   validateTargetDateInput,
   validateTimeRangeInput,
@@ -207,55 +207,25 @@ export class SchedulingController {
     );
   }
 
-  async respondScheduleRequest(
+  async updateScheduleRequest(
     request: AuthenticatedRequest,
     response: ServerResponse,
     id: string
   ): Promise<void> {
-    const actor = await this.authorize(request, response, UserRole.SUPERVISOR);
+    const actor = await this.authorize(request, response, [UserRole.STUDENT, UserRole.SUPERVISOR]);
     if (!actor) return;
     if (!this.validatePathId(response, id)) return;
     const body = await this.readBody(request, response);
     if (body === null) return;
-    const validation = validateRespondScheduleRequestInput(body);
+    const validation = validateUpdateScheduleRequestInput(body);
     if (!validation.valid || !validation.data) {
-      this.sendValidationError(response, validation.message ?? "Keputusan jadwal tidak valid.");
+      this.sendValidationError(response, validation.message ?? "Perubahan jadwal tidak valid.");
       return;
     }
     await this.execute(
       response,
-      () => schedulingService.respondScheduleRequest(actor.sub, id, validation.data!),
-      "Keputusan jadwal berhasil disimpan."
-    );
-  }
-
-  async acceptReschedule(
-    request: AuthenticatedRequest,
-    response: ServerResponse,
-    id: string
-  ): Promise<void> {
-    const actor = await this.authorize(request, response, UserRole.STUDENT);
-    if (!actor) return;
-    if (!this.validatePathId(response, id)) return;
-    await this.execute(
-      response,
-      () => schedulingService.acceptReschedule(actor.sub, id),
-      "Usulan waktu alternatif berhasil diterima."
-    );
-  }
-
-  async declineReschedule(
-    request: AuthenticatedRequest,
-    response: ServerResponse,
-    id: string
-  ): Promise<void> {
-    const actor = await this.authorize(request, response, UserRole.STUDENT);
-    if (!actor) return;
-    if (!this.validatePathId(response, id)) return;
-    await this.execute(
-      response,
-      () => schedulingService.declineReschedule(actor.sub, id),
-      "Usulan waktu alternatif berhasil ditolak."
+      () => schedulingService.updateScheduleRequest(actor, id, validation.data!),
+      "Jadwal bimbingan berhasil diperbarui."
     );
   }
 
