@@ -8,6 +8,7 @@ import type { TokenPayload } from "../auth/auth.service.js";
 import { SessionError, sessionService } from "./session.service.js";
 import {
   validateCreateSessionNoteInput,
+  validateSessionReviewInput,
   validateUpdateSessionNoteInput,
 } from "./session.validation.js";
 
@@ -151,6 +152,31 @@ export class SessionController {
       response,
       () => sessionService.listStudentSessionsForSupervisor(actor.sub, studentId),
       "Riwayat catatan bimbingan mahasiswa berhasil diambil."
+    );
+  }
+
+  async reviewSession(
+    request: AuthenticatedRequest,
+    response: ServerResponse,
+    sessionId: string
+  ): Promise<void> {
+    const actor = await this.authorize(request, response, UserRole.SUPERVISOR);
+    if (!actor) return;
+    if (!isValidUuid(sessionId)) {
+      this.sendValidationError(response, "ID sesi harus berupa UUID yang valid.");
+      return;
+    }
+    const body = await this.readBody(request, response);
+    if (body === null) return;
+    const validation = validateSessionReviewInput(body);
+    if (!validation.valid || !validation.data) {
+      this.sendValidationError(response, validation.message ?? "Keputusan verifikasi tidak valid.");
+      return;
+    }
+    await this.execute(
+      response,
+      () => sessionService.reviewSession(actor.sub, sessionId, validation.data!),
+      "Catatan bimbingan berhasil ditinjau."
     );
   }
 }

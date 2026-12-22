@@ -4,12 +4,19 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { after, before, describe, it } from "node:test";
-import { Prisma, SessionVerificationStatus, UserRole } from "@prisma/client";
+import {
+  NotificationType,
+  Prisma,
+  SessionStatus,
+  SessionVerificationStatus,
+  UserRole,
+} from "@prisma/client";
 import { createApplicationServer } from "../src/index.js";
 import { prisma } from "../src/config/prisma.js";
 import { authService, type SafeUser } from "../src/modules/auth/auth.service.js";
 import {
   validateCreateSessionNoteInput,
+  validateSessionReviewInput,
   validateUpdateSessionNoteInput,
 } from "../src/modules/session/session.validation.js";
 
@@ -31,6 +38,13 @@ const supervisorA: SafeUser = {
   id: "40000000-0000-0000-0000-000000000003",
   fullName: "Dosen A",
   email: "dosen.a@sita.test",
+  role: UserRole.SUPERVISOR,
+  createdAt: new Date("2026-01-01T00:00:00Z"),
+};
+const supervisorB: SafeUser = {
+  id: "40000000-0000-0000-0000-000000000004",
+  fullName: "Dosen B",
+  email: "dosen.b@sita.test",
   role: UserRole.SUPERVISOR,
   createdAt: new Date("2026-01-01T00:00:00Z"),
 };
@@ -116,6 +130,24 @@ describe("US-11 session notes", () => {
       validateUpdateSessionNoteInput(
         validNote({ scheduledAt: "2026-12-21T10:00:00" })
       ).valid,
+      false
+    );
+  });
+
+  it("requires explanatory feedback when asking for a correction", () => {
+    assert.equal(
+      validateSessionReviewInput({ decision: SessionVerificationStatus.PERLU_PERBAIKAN }).valid,
+      false
+    );
+    assert.equal(
+      validateSessionReviewInput({
+        decision: SessionVerificationStatus.PERLU_PERBAIKAN,
+        supervisorFeedback: "Perjelas hasil diskusi.",
+      }).valid,
+      true
+    );
+    assert.equal(
+      validateSessionReviewInput({ decision: SessionVerificationStatus.MENUNGGU_VERIFIKASI }).valid,
       false
     );
   });
@@ -337,6 +369,164 @@ describe("US-11 session notes", () => {
       assert.equal(response.status, 200);
       assert.equal(queriedSupervisionId, supervisionId);
       assert.deepEqual(response.body.data, [{ id: sessionId }]);
+    } finally {
+      restoreTransaction();
+    }
+  });
+
+  it("verifies an owned session and atomically records audit and notification", async () => {
+    let updateData: Record<string, unknown> | undefined;
+    let notificationData: Record<string, unknown> | undefined;
+    let auditData: Record<string, unknown> | undefined;
+    const tx = {
+      session: {
+        findUnique: async () => ({
+          id: sessionId,
+          status: SessionStatus.COMPLETED,
+          submittedById: studentA.id,
+          verificationStatus: SessionVerificationStatus.MENUNGGU_VERIFIKASI,
+          supervision: { studentId: studentA.id, supervisorId: supervisorA.id },
+        }),
+        update: async (args: { data: Record<string, unknown> }) => {
+          updateData = args.data;
+          return {
+            id: sessionId,
+            ...args.data,
+            verifiedBy: { id: supervisorA.id, fullName: supervisorA.fullName },
+            scheduleRequest: null,
+          };
+        },
+      },
+      notification: {
+        create: async (args: { data: Record<string, unknown> }) => {
+          notificationData = args.data;
+          return {};
+        },
+      },
+      changeLog: {
+        create: async (args: { data: Record<string, unknown> }) => {
+          auditData = args.data;
+          return {};
+        },
+      },
+    };
+    const restoreTransaction = mockTransaction(tx);
+    try {
+      const response = await fetchJson(
+        `${baseUrl}/api/lecturer/sessions/${sessionId}/verify`,
+        {
+          method: "PATCH",
+          headers: headersFor(supervisorA),
+          body: JSON.stringify({
+            decision: SessionVerificationStatus.TERVERIFIKASI,
+            supervisorFeedback: "Catatan sesuai.",
+          }),
+        }
+      );
+      const data = response.body.data as Record<string, unknown>;
+      assert.equal(response.status, 200);
+      assert.equal(data.verificationStatus, SessionVerificationStatus.TERVERIFIKASI);
+      assert.equal(updateData?.isVerified, true);
+      assert.equal(updateData?.verifiedById, supervisorA.id);
+      assert.equal(updateData?.verifiedAt instanceof Date, true);
+      assert.equal(notificationData?.userId, studentA.id);
+      assert.equal(notificationData?.type, NotificationType.SESSION_FEEDBACK);
+      assert.equal(auditData?.actorId, supervisorA.id);
+      assert.equal(auditData?.action, "SESSION_VERIFIED");
+    } finally {
+      restoreTransaction();
+    }
+  });
+
+  it("returns a note for correction and keeps it out of the verified-session count", async () => {
+    let updateData: Record<string, unknown> | undefined;
+    let notificationData: Record<string, unknown> | undefined;
+    const tx = {
+      session: {
+        findUnique: async () => ({
+          id: sessionId,
+          status: SessionStatus.COMPLETED,
+          submittedById: studentA.id,
+          verificationStatus: SessionVerificationStatus.MENUNGGU_VERIFIKASI,
+          supervision: { studentId: studentA.id, supervisorId: supervisorA.id },
+        }),
+        update: async (args: { data: Record<string, unknown> }) => {
+          updateData = args.data;
+          return { id: sessionId, ...args.data, scheduleRequest: null, verifiedBy: null };
+        },
+      },
+      notification: {
+        create: async (args: { data: Record<string, unknown> }) => {
+          notificationData = args.data;
+          return {};
+        },
+      },
+      changeLog: { create: async () => ({}) },
+    };
+    const restoreTransaction = mockTransaction(tx);
+    try {
+      const response = await fetchJson(
+        `${baseUrl}/api/lecturer/sessions/${sessionId}/verify`,
+        {
+          method: "PATCH",
+          headers: headersFor(supervisorA),
+          body: JSON.stringify({
+            decision: SessionVerificationStatus.PERLU_PERBAIKAN,
+            supervisorFeedback: "Mohon lengkapi tindak lanjut.",
+          }),
+        }
+      );
+      assert.equal(response.status, 200);
+      assert.equal(updateData?.verificationStatus, SessionVerificationStatus.PERLU_PERBAIKAN);
+      assert.equal(updateData?.isVerified, false);
+      assert.equal(updateData?.supervisorFeedback, "Mohon lengkapi tindak lanjut.");
+      assert.equal(notificationData?.type, NotificationType.SESSION_FEEDBACK);
+    } finally {
+      restoreTransaction();
+    }
+  });
+
+  it("denies review by a different supervisor and rejects already-reviewed sessions", async () => {
+    let updated = false;
+    const tx = {
+      session: {
+        findUnique: async () => ({
+          id: sessionId,
+          status: SessionStatus.COMPLETED,
+          submittedById: studentA.id,
+          verificationStatus: SessionVerificationStatus.TERVERIFIKASI,
+          supervision: { studentId: studentA.id, supervisorId: supervisorA.id },
+        }),
+        update: async () => {
+          updated = true;
+          return {};
+        },
+      },
+      notification: { create: async () => ({}) },
+      changeLog: { create: async () => ({}) },
+    };
+    const restoreTransaction = mockTransaction(tx);
+    try {
+      const otherSupervisor = await fetchJson(
+        `${baseUrl}/api/lecturer/sessions/${sessionId}/verify`,
+        {
+          method: "PATCH",
+          headers: headersFor(supervisorB),
+          body: JSON.stringify({ decision: SessionVerificationStatus.TERVERIFIKASI }),
+        }
+      );
+      assert.equal(otherSupervisor.status, 403);
+
+      const alreadyReviewed = await fetchJson(
+        `${baseUrl}/api/lecturer/sessions/${sessionId}/verify`,
+        {
+          method: "PATCH",
+          headers: headersFor(supervisorA),
+          body: JSON.stringify({ decision: SessionVerificationStatus.TERVERIFIKASI }),
+        }
+      );
+      assert.equal(alreadyReviewed.status, 409);
+      assert.equal(updated, false);
     } finally {
       restoreTransaction();
     }
