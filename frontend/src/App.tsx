@@ -9,6 +9,7 @@ import { StudentDashboardPage } from "./pages/StudentDashboardPage";
 import { SupervisorAssignmentPage } from "./pages/SupervisorAssignmentPage";
 import { SupervisorDashboardPage } from "./pages/SupervisorDashboardPage";
 import { UserManagementPage } from "./pages/UserManagementPage";
+import { SchedulingPage } from "./pages/SchedulingPage";
 
 function HomeRedirect() {
   const { user, targetDashboard, loading } = useSession();
@@ -41,9 +42,11 @@ export function App() {
       </Route>
       <Route path="/dashboard/lecturer" element={<RequireRole role="SUPERVISOR" />}>
         <Route index element={<SupervisorDashboardPage />} />
+        <Route path="schedules" element={<SchedulingPage role="SUPERVISOR" />} />
       </Route>
       <Route path="/dashboard/student" element={<RequireRole role="STUDENT" />}>
         <Route index element={<StudentDashboardPage />} />
+        <Route path="schedules" element={<SchedulingPage role="STUDENT" />} />
       </Route>
       <Route path="*" element={<HomeRedirect />} />
     </Routes>

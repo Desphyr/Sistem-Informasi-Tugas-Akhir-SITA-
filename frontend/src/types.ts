@@ -62,3 +62,60 @@ export interface Supervision {
   student?: SupervisionParty;
   supervisor?: SupervisionParty;
 }
+
+export interface AvailabilitySlot {
+  id: string;
+  supervisorId: string;
+  startsAt: string;
+  endsAt: string;
+  status: "AVAILABLE" | "UNAVAILABLE" | "BOOKED";
+}
+
+export interface ScheduleRequest {
+  id: string;
+  supervisionId: string;
+  availabilitySlotId: string | null;
+  startsAt: string;
+  endsAt: string;
+  topic: string;
+  status: "SCHEDULED" | "PENDING" | "APPROVED" | "REJECTED" | "RESCHEDULE_PROPOSED" | "CANCELLED";
+  responseNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+  supervision?: {
+    id: string;
+    student: { id: string; fullName: string; identifierNumber: string | null };
+  };
+  availabilitySlot?: AvailabilitySlot | null;
+}
+
+export interface TargetDate {
+  id: string;
+  supervisionId: string;
+  createdById: string;
+  title: string;
+  targetAt: string;
+  status: "OPEN" | "COMPLETED";
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: { id: string; fullName: string; role: UserRole };
+  supervision?: {
+    id: string;
+    student: { id: string; fullName: string };
+  };
+}
+
+export interface SchedulingNotification {
+  id: string;
+  userId: string;
+  targetDateId: string | null;
+  type: string;
+  title: string;
+  message: string;
+  relatedId: string | null;
+  availableAt: string;
+  readAt: string | null;
+  createdAt: string;
+  targetDate?: { id: string; title: string; targetAt: string } | null;
+}

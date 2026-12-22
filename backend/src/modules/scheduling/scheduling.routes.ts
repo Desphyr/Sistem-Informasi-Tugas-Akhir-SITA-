@@ -57,31 +57,11 @@ export async function handleSchedulingRoutes(
     return true;
   }
 
-  const acceptRescheduleMatch = path.match(
-    /^\/api\/student\/schedule-requests\/([^/]+)\/accept-reschedule$/
+  const scheduleRequestMatch = path.match(
+    /^\/api\/(?:student|supervisor)\/schedule-requests\/([^/]+)$/
   );
-  if (method === "POST" && acceptRescheduleMatch) {
-    await schedulingController.acceptReschedule(authReq, response, acceptRescheduleMatch[1] as string);
-    return true;
-  }
-  const declineRescheduleMatch = path.match(
-    /^\/api\/student\/schedule-requests\/([^/]+)\/decline-reschedule$/
-  );
-  if (method === "POST" && declineRescheduleMatch) {
-    await schedulingController.declineReschedule(
-      authReq,
-      response,
-      declineRescheduleMatch[1] as string
-    );
-    return true;
-  }
-  const supervisorRequestMatch = path.match(/^\/api\/supervisor\/schedule-requests\/([^/]+)$/);
-  if (method === "PATCH" && supervisorRequestMatch) {
-    await schedulingController.respondScheduleRequest(
-      authReq,
-      response,
-      supervisorRequestMatch[1] as string
-    );
+  if (method === "PATCH" && scheduleRequestMatch) {
+    await schedulingController.updateScheduleRequest(authReq, response, scheduleRequestMatch[1] as string);
     return true;
   }
 
