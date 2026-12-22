@@ -12,6 +12,28 @@ export interface ListUsersFilter {
   offset?: number;
 }
 
+export class ProtectedAccountError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProtectedAccountError";
+  }
+}
+
+const DEFAULT_ADMIN_EMAIL = "admin@sita.example";
+const DEFAULT_ADMIN_IDENTIFIER = "ADM-001";
+
+function isDefaultAdminUser(user: {
+  email: string;
+  identifierNumber?: string | null;
+  role: UserRole;
+}): boolean {
+  return (
+    user.role === UserRole.ADMIN &&
+    (user.email.trim().toLowerCase() === DEFAULT_ADMIN_EMAIL ||
+      user.identifierNumber?.trim().toUpperCase() === DEFAULT_ADMIN_IDENTIFIER)
+  );
+}
+
 export class UserService {
   /**
    * Membuat akun pengguna baru oleh Admin.
@@ -65,10 +87,14 @@ export class UserService {
       entityId: user.id,
       action: "USER_CREATED",
       changes: {
-        fullName: user.fullName,
-        email: user.email,
-        role: user.role,
-        identifierNumber: user.identifierNumber,
+        field: "account",
+        oldValue: null,
+        newValue: {
+          fullName: user.fullName,
+          email: user.email,
+          role: user.role,
+          identifierNumber: user.identifierNumber,
+        },
       },
     });
 
@@ -156,6 +182,24 @@ export class UserService {
       throw new Error("Pengguna tidak ditemukan.");
     }
 
+    if (isDefaultAdminUser(existing)) {
+      if (input.isActive === false) {
+        throw new ProtectedAccountError("Akun Administrator default tidak dapat dinonaktifkan.");
+      }
+      if (input.role !== undefined && input.role !== UserRole.ADMIN) {
+        throw new ProtectedAccountError("Role Administrator default tidak dapat diubah.");
+      }
+    }
+
+    if (actorId && actorId === id) {
+      if (input.isActive === false) {
+        throw new ProtectedAccountError("Anda tidak dapat menonaktifkan akun Anda sendiri yang sedang digunakan.");
+      }
+      if (input.role !== undefined && input.role !== existing.role) {
+        throw new ProtectedAccountError("Anda tidak dapat mengubah role akun Anda sendiri.");
+      }
+    }
+
     if (input.email && input.email !== existing.email) {
       const emailConflict = await prisma.user.findUnique({
         where: { email: input.email },
@@ -195,6 +239,40 @@ export class UserService {
       createdAt: updated.createdAt,
     };
 
+    if (input.isActive !== undefined) {
+      authService.markUserActiveState(id, updated.isActive);
+    }
+
+    const changedFields: string[] = [];
+    const oldValue: Record<string, unknown> = {};
+    const newValue: Record<string, unknown> = {};
+
+    if (input.fullName !== undefined) {
+      changedFields.push("fullName");
+      oldValue.fullName = existing.fullName;
+      newValue.fullName = updated.fullName;
+    }
+    if (input.email !== undefined) {
+      changedFields.push("email");
+      oldValue.email = existing.email;
+      newValue.email = updated.email;
+    }
+    if (input.role !== undefined) {
+      changedFields.push("role");
+      oldValue.role = existing.role;
+      newValue.role = updated.role;
+    }
+    if (input.identifierNumber !== undefined) {
+      changedFields.push("identifierNumber");
+      oldValue.identifierNumber = existing.identifierNumber;
+      newValue.identifierNumber = updated.identifierNumber;
+    }
+    if (input.isActive !== undefined) {
+      changedFields.push("isActive");
+      oldValue.isActive = existing.isActive;
+      newValue.isActive = updated.isActive;
+    }
+
     // Audit log
     await auditService.record({
       actorId: actorId || null,
@@ -202,11 +280,9 @@ export class UserService {
       entityId: id,
       action: "USER_UPDATED",
       changes: {
-        ...(input.fullName !== undefined ? { fullName: { old: existing.fullName, new: updated.fullName } } : {}),
-        ...(input.email !== undefined ? { email: { old: existing.email, new: updated.email } } : {}),
-        ...(input.role !== undefined ? { role: { old: existing.role, new: updated.role } } : {}),
-        ...(input.identifierNumber !== undefined ? { identifierNumber: { old: existing.identifierNumber, new: updated.identifierNumber } } : {}),
-        ...(input.isActive !== undefined ? { isActive: { old: existing.isActive, new: updated.isActive } } : {}),
+        field: changedFields.join(", "),
+        oldValue,
+        newValue,
       },
     });
 
@@ -226,7 +302,16 @@ export class UserService {
       throw new Error("Pengguna tidak ditemukan.");
     }
 
+    if (isDefaultAdminUser(existing)) {
+      throw new ProtectedAccountError("Akun Administrator default tidak dapat dinonaktifkan.");
+    }
+
+    if (actorId && actorId === id) {
+      throw new ProtectedAccountError("Anda tidak dapat menonaktifkan akun Anda sendiri yang sedang digunakan.");
+    }
+
     if (!existing.isActive) {
+      authService.markUserActiveState(id, false);
       // Akun sudah nonaktif
       return {
         id: existing.id,
@@ -243,6 +328,8 @@ export class UserService {
       where: { id },
       data: { isActive: false },
     });
+
+    authService.markUserActiveState(id, false);
 
     const safeUser: SafeUser = {
       id: updated.id,
