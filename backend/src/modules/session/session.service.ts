@@ -1,11 +1,16 @@
 import {
+  NotificationType,
   Prisma,
   ScheduleRequestStatus,
   SessionStatus,
   SessionVerificationStatus,
 } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
-import type { CreateSessionNoteInput, SessionNoteFields } from "./session.validation.js";
+import type {
+  CreateSessionNoteInput,
+  SessionNoteFields,
+  SessionReviewInput,
+} from "./session.validation.js";
 
 export class SessionError extends Error {
   constructor(
@@ -32,7 +37,7 @@ async function writeAudit(
   actorId: string,
   sessionId: string,
   action: string,
-  changes: Record<string, string | null>
+  changes: Record<string, string | boolean | null>
 ): Promise<void> {
   await tx.changeLog.create({
     data: {
@@ -56,7 +61,7 @@ export class SessionService {
         if (error.code === "P2002" || error.code === "P2034") {
           throw new SessionError(
             409,
-            "Catatan sesi berubah bersamaan atau sudah dibuat untuk jadwal ini. Muat ulang data dan coba kembali."
+            "Data sesi berubah bersamaan atau bertentangan. Muat ulang data dan coba kembali."
           );
         }
       }
@@ -107,6 +112,7 @@ export class SessionService {
           scheduleRequest: {
             select: { id: true, startsAt: true, endsAt: true, status: true },
           },
+          verifiedBy: { select: { id: true, fullName: true } },
         },
       });
       await writeAudit(tx, studentId, session.id, "SESSION_NOTE_SUBMITTED", {
@@ -153,6 +159,7 @@ export class SessionService {
           scheduleRequest: {
             select: { id: true, startsAt: true, endsAt: true, status: true },
           },
+          verifiedBy: { select: { id: true, fullName: true } },
         },
       });
       await writeAudit(tx, studentId, sessionId, "SESSION_NOTE_RESUBMITTED", {
@@ -179,6 +186,7 @@ export class SessionService {
           scheduleRequest: {
             select: { id: true, startsAt: true, endsAt: true, status: true },
           },
+          verifiedBy: { select: { id: true, fullName: true } },
         },
         orderBy: [{ scheduledAt: "desc" }, { createdAt: "desc" }],
       });
@@ -207,9 +215,89 @@ export class SessionService {
           scheduleRequest: {
             select: { id: true, startsAt: true, endsAt: true, status: true },
           },
+          verifiedBy: { select: { id: true, fullName: true } },
         },
         orderBy: [{ scheduledAt: "desc" }, { createdAt: "desc" }],
       });
+    });
+  }
+
+  async reviewSession(
+    supervisorId: string,
+    sessionId: string,
+    input: SessionReviewInput
+  ) {
+    return this.inTransaction(async (tx) => {
+      const session = await tx.session.findUnique({
+        where: { id: sessionId },
+        select: {
+          id: true,
+          status: true,
+          submittedById: true,
+          verificationStatus: true,
+          supervision: {
+            select: { studentId: true, supervisorId: true },
+          },
+        },
+      });
+      if (!session) {
+        throw new SessionError(404, "Catatan sesi tidak ditemukan.");
+      }
+      if (session.supervision.supervisorId !== supervisorId) {
+        throw new SessionError(403, "Anda bukan dosen pembimbing mahasiswa ini.");
+      }
+      if (
+        !session.submittedById ||
+        session.status !== SessionStatus.COMPLETED ||
+        session.verificationStatus !== SessionVerificationStatus.MENUNGGU_VERIFIKASI
+      ) {
+        throw new SessionError(409, "Hanya catatan sesi yang menunggu verifikasi yang dapat diproses.");
+      }
+
+      const isVerified = input.decision === SessionVerificationStatus.TERVERIFIKASI;
+      const reviewedAt = new Date();
+      const updated = await tx.session.update({
+        where: { id: sessionId },
+        data: {
+          verificationStatus: input.decision,
+          isVerified,
+          supervisorFeedback: input.supervisorFeedback ?? null,
+          verifiedById: supervisorId,
+          verifiedAt: reviewedAt,
+        },
+        include: {
+          scheduleRequest: {
+            select: { id: true, startsAt: true, endsAt: true, status: true },
+          },
+          verifiedBy: { select: { id: true, fullName: true } },
+        },
+      });
+      await tx.notification.create({
+        data: {
+          userId: session.supervision.studentId,
+          type: NotificationType.SESSION_FEEDBACK,
+          title: isVerified
+            ? "Catatan bimbingan terverifikasi"
+            : "Catatan bimbingan perlu diperbaiki",
+          message: isVerified
+            ? "Dosen pembimbing telah memverifikasi catatan bimbingan Anda."
+            : "Dosen pembimbing meminta perbaikan pada catatan bimbingan Anda.",
+          relatedId: sessionId,
+        },
+      });
+      await writeAudit(
+        tx,
+        supervisorId,
+        sessionId,
+        isVerified ? "SESSION_VERIFIED" : "SESSION_REVISION_REQUESTED",
+        {
+          previousStatus: session.verificationStatus,
+          status: input.decision,
+          isVerified,
+          feedbackProvided: Boolean(input.supervisorFeedback),
+        }
+      );
+      return updated;
     });
   }
 }

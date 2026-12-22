@@ -1,4 +1,4 @@
-import { SessionModality } from "@prisma/client";
+import { SessionModality, SessionVerificationStatus } from "@prisma/client";
 import { isValidUuid, parseIsoDateTime } from "../../utils/validation.js";
 
 export interface ValidationResult<T> {
@@ -18,6 +18,11 @@ export interface SessionNoteFields {
 
 export interface CreateSessionNoteInput extends SessionNoteFields {
   scheduleRequestId?: string;
+}
+
+export interface SessionReviewInput {
+  decision: "TERVERIFIKASI" | "PERLU_PERBAIKAN";
+  supervisorFeedback?: string;
 }
 
 function validateSessionNoteFields(body: unknown): ValidationResult<SessionNoteFields> {
@@ -97,4 +102,48 @@ export function validateCreateSessionNoteInput(body: unknown): ValidationResult<
 
 export function validateUpdateSessionNoteInput(body: unknown): ValidationResult<SessionNoteFields> {
   return validateSessionNoteFields(body);
+}
+
+export function validateSessionReviewInput(body: unknown): ValidationResult<SessionReviewInput> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { valid: false, message: "Request body harus berupa JSON object." };
+  }
+
+  const input = body as Record<string, unknown>;
+  if (
+    input.decision !== SessionVerificationStatus.TERVERIFIKASI &&
+    input.decision !== SessionVerificationStatus.PERLU_PERBAIKAN
+  ) {
+    return {
+      valid: false,
+      message: "decision harus TERVERIFIKASI atau PERLU_PERBAIKAN.",
+    };
+  }
+
+  const feedback = input.supervisorFeedback;
+  if (feedback !== undefined && (typeof feedback !== "string" || feedback.trim().length > 5000)) {
+    return {
+      valid: false,
+      message: "supervisorFeedback harus berupa teks maksimal 5000 karakter.",
+    };
+  }
+  if (
+    input.decision === SessionVerificationStatus.PERLU_PERBAIKAN &&
+    (typeof feedback !== "string" || feedback.trim().length === 0)
+  ) {
+    return {
+      valid: false,
+      message: "supervisorFeedback wajib diisi saat meminta perbaikan.",
+    };
+  }
+
+  return {
+    valid: true,
+    data: {
+      decision: input.decision,
+      ...(typeof feedback === "string" && feedback.trim()
+        ? { supervisorFeedback: feedback.trim() }
+        : {}),
+    },
+  };
 }

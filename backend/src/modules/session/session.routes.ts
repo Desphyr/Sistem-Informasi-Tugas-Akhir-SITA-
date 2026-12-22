@@ -37,6 +37,16 @@ export async function handleSessionRoutes(
     return true;
   }
 
+  const lecturerReviewMatch = path.match(/^\/api\/lecturer\/sessions\/([^/]+)\/verify$/);
+  if (lecturerReviewMatch && method === "PATCH") {
+    await sessionController.reviewSession(
+      authRequest,
+      response,
+      lecturerReviewMatch[1] as string
+    );
+    return true;
+  }
+
   const lecturerSessionsMatch = path.match(/^\/api\/lecturer\/students\/([^/]+)\/sessions$/);
   if (lecturerSessionsMatch && method === "GET") {
     await sessionController.listStudentSessionsForSupervisor(

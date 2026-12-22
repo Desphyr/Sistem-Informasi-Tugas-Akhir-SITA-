@@ -89,14 +89,47 @@ Lists notes for one student.
 - Errors: `400` invalid student UUID, `401`, `403` student is assigned to
   another lecturer, `404` student has no supervision, `500`.
 
+## `PATCH /api/lecturer/sessions/{sessionId}/verify`
+
+Reviews a submitted session note belonging to a student assigned to the
+authenticated lecturer.
+
+- Roles: `SUPERVISOR`.
+- Request body:
+
+```json
+{
+  "decision": "TERVERIFIKASI",
+  "supervisorFeedback": "Catatan sesuai dengan hasil bimbingan."
+}
+```
+
+- `decision` must be `TERVERIFIKASI` or `PERLU_PERBAIKAN`.
+- `supervisorFeedback` is optional for `TERVERIFIKASI` and required for
+  `PERLU_PERBAIKAN`; when provided it is limited to 5000 characters.
+- Validation: only a submitted, completed note in `MENUNGGU_VERIFIKASI` can
+  be reviewed. The system stores the decision, feedback, lecturer ID, and
+  review time. `isVerified` becomes true only for `TERVERIFIKASI`, which makes
+  the session count toward US-06 when the logbook requirements are met.
+- Success `200`: the updated note, including verifier ID, verifier name, and
+  review time.
+- Errors: `400` invalid body/UUID, `401` unauthenticated, `403` wrong role or
+  another lecturer's student, `404` missing session, `409` already-reviewed
+  or non-submitted session, `500` unexpected failure.
+
+The review, `ChangeLog` event, and in-app `SESSION_FEEDBACK` notification to
+the student are written in one database transaction.
+
 ## Response fields
 
 Session objects include `id`, `supervisionId`, `scheduleRequestId` (nullable),
 `scheduledAt`, `modality`, `topic`, `discussionSummary`,
 `supervisorGuidance`, `followUp`, `status`, `verificationStatus`,
 `logbookNotes`, `isVerified`, `submittedById` (nullable for legacy records),
-`submittedAt`, `createdAt`, and `updatedAt`. Linked schedule summaries include
-`id`, `startsAt`, `endsAt`, and `status`.
+`submittedAt`, `supervisorFeedback` (nullable), `verifiedById` (nullable),
+`verifiedAt` (nullable), `verifiedBy` (`id`, `fullName`, or `null`),
+`createdAt`, and `updatedAt`. Linked schedule summaries include `id`,
+`startsAt`, `endsAt`, and `status`.
 
 `logbookNotes` is generated from the three required note fields so existing
 US-06 compliance reporting remains compatible. Note submission and resubmission
