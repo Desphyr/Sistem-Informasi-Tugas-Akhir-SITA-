@@ -7,6 +7,9 @@ import { handleAuthorizationRoutes } from "./modules/authorization/authorization
 import { handleAuditRoutes } from "./modules/audit/audit.routes.js";
 import { handleUserRoutes } from "./modules/user/user.routes.js";
 import { handleSupervisionRoutes } from "./modules/supervision/supervision.routes.js";
+import { handleSchedulingRoutes } from "./modules/scheduling/scheduling.routes.js";
+import { logError, logInfo } from "./utils/logger.js";
+import { handleSessionRoutes } from "./modules/session/session.routes.js";
 import { sendJson } from "./utils/response.js";
 
 function applyCorsHeaders(request: IncomingMessage, response: ServerResponse): void {
@@ -45,31 +48,43 @@ export function createApplicationServer() {
         return;
       }
 
-      // 2. Dispatch Supervision & Thesis Title Routes (/api/admin/supervisions/*, /api/student/supervision, /api/lecturer/students, /api/supervisions/*)
+      // 2. Dispatch Sprint 2 scheduling, target-date, and notification routes
+      const handledByScheduling = await handleSchedulingRoutes(request, response);
+      if (handledByScheduling) {
+        return;
+      }
+
+      // 3. Dispatch Sprint 3 supervision-session routes
+      const handledBySessions = await handleSessionRoutes(request, response);
+      if (handledBySessions) {
+        return;
+      }
+
+      // 4. Dispatch Supervision & Thesis Title Routes
       const handledBySupervision = await handleSupervisionRoutes(request, response);
       if (handledBySupervision) {
         return;
       }
 
-      // 3. Dispatch Authorization / RBAC Routes
+      // 5. Dispatch Authorization / RBAC Routes
       const handledByRbac = await handleAuthorizationRoutes(request, response);
       if (handledByRbac) {
         return;
       }
 
-      // 4. Dispatch Audit Routes (/api/audit/*)
+      // 6. Dispatch Audit Routes (/api/audit/*)
       const handledByAudit = await handleAuditRoutes(request, response);
       if (handledByAudit) {
         return;
       }
 
-      // 5. Dispatch User Management Routes (/api/admin/users/*)
+      // 7. Dispatch User Management Routes (/api/admin/users/*)
       const handledByUser = await handleUserRoutes(request, response);
       if (handledByUser) {
         return;
       }
 
-      // 6. Health check endpoint
+      // 8. Health check endpoint
       if (request.method === "GET" && request.url === "/health") {
         try {
           await prisma.$queryRaw`SELECT 1`;
@@ -79,7 +94,7 @@ export function createApplicationServer() {
             data: { status: "ok", database: "connected" },
           });
         } catch (error: unknown) {
-          console.error("Health check database query failed:", error);
+          logError("Health check database query failed", error, { path: "/health" });
           sendJson(response, 503, {
             statusCode: 503,
             error: "Service Unavailable",
@@ -90,14 +105,17 @@ export function createApplicationServer() {
         return;
       }
 
-      // 4. Fallback 404 Not Found
+      // 9. Fallback 404 Not Found
       sendJson(response, 404, {
         statusCode: 404,
         error: "Not Found",
         message: `Endpoint ${request.method} ${request.url} tidak ditemukan.`,
       });
     } catch (unexpectedError: unknown) {
-      console.error("Unexpected server error:", unexpectedError);
+      logError("Unexpected server error", unexpectedError, {
+        method: request.method,
+        url: request.url,
+      });
       sendJson(response, 500, {
         statusCode: 500,
         error: "Internal Server Error",
@@ -118,14 +136,14 @@ const isMainModule = Boolean(
 
 if (isMainModule && process.env.NODE_ENV !== "test") {
   server.listen(config.port, "0.0.0.0", () => {
-    console.info(`SITA backend listening on port ${config.port}.`);
+    logInfo("SITA backend listening", { port: config.port });
   });
 }
 
 async function shutdown(): Promise<void> {
   server.close(async (error) => {
     if (error) {
-      console.error("HTTP server shutdown failed:", error);
+      logError("HTTP server shutdown failed", error);
       process.exitCode = 1;
     }
 
