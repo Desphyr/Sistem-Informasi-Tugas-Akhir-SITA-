@@ -179,6 +179,40 @@ export class SessionController {
       "Catatan bimbingan berhasil ditinjau."
     );
   }
+
+  async exportStudentLogbook(
+    request: AuthenticatedRequest,
+    response: ServerResponse
+  ): Promise<void> {
+    const actor = await this.authorize(request, response, UserRole.STUDENT);
+    if (!actor) return;
+    try {
+      const pdf = await sessionService.exportStudentLogbook(actor.sub);
+      response.writeHead(200, {
+        "Content-Type": "application/pdf",
+        "Content-Length": pdf.length,
+        "Content-Disposition": 'attachment; filename="sita-logbook.pdf"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      response.end(pdf);
+    } catch (error: unknown) {
+      if (error instanceof SessionError) {
+        sendJson(response, error.statusCode, {
+          statusCode: error.statusCode,
+          error: error.statusCode === 404 ? "Not Found" : "Bad Request",
+          message: error.message,
+        });
+        return;
+      }
+      console.error("[SessionController] Ekspor logbook gagal:", error);
+      sendJson(response, 500, {
+        statusCode: 500,
+        error: "Internal Server Error",
+        message: "Terjadi kesalahan pada server saat mengekspor logbook.",
+      });
+    }
+  }
 }
 
 export const sessionController = new SessionController();

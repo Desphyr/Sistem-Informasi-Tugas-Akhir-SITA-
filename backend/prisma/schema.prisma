@@ -70,7 +70,19 @@ enum NotificationType {
 enum RevisionStatus {
   OPEN
   IN_PROGRESS
+  AWAITING_REVIEW
   COMPLETED
+}
+
+enum RevisionCategory {
+  RINGAN
+  MAYOR
+  LAINNYA
+}
+
+enum DocumentType {
+  DRAFT_TA
+  FINAL
 }
 
 model User {
@@ -92,6 +104,8 @@ model User {
   notifications      Notification[]
   submittedSessions  Session[]          @relation("SessionSubmitter")
   verifiedSessions   Session[]          @relation("SessionVerifier")
+  authoredComments   DocumentComment[]  @relation("CommentAuthor")
+  revisionChanges    RevisionHistory[]  @relation("RevisionHistoryActor")
 
   @@map("users")
 }
@@ -223,7 +237,7 @@ model SupervisionParameter {
   key                 String   @unique @default("DEFAULT")
   minVerifiedSessions Int      @default(8) @map("min_verified_sessions")
   requireLogbookNotes Boolean  @default(true) @map("require_logbook_notes")
-  updatedById         String?  @db.Uuid @map("updated_by_id")
+  updatedById         String?  @map("updated_by_id") @db.Uuid
   createdAt           DateTime @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
@@ -231,33 +245,78 @@ model SupervisionParameter {
 }
 
 model RevisionItem {
-  id          String         @id @default(uuid()) @db.Uuid
-  sessionId   String         @db.Uuid
+  id          String            @id @default(uuid()) @db.Uuid
+  sessionId   String            @db.Uuid
   description String
-  status      RevisionStatus @default(OPEN)
-  createdAt   DateTime       @default(now())
-  session     Session        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  category    RevisionCategory  @default(LAINNYA)
+  status      RevisionStatus    @default(OPEN)
+  documentId  String?           @map("document_id") @db.Uuid
+  createdAt   DateTime          @default(now())
+  session     Session           @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  document    Document?         @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  history     RevisionHistory[]
 
-  @@index([sessionId])
+  @@index([sessionId, status])
+  @@index([documentId])
   @@map("revision_items")
 }
 
 model Document {
-  id            String      @id @default(uuid()) @db.Uuid
-  supervisionId String      @db.Uuid
-  sessionId     String?     @db.Uuid
-  uploadedById  String      @db.Uuid
+  id            String            @id @default(uuid()) @db.Uuid
+  supervisionId String            @db.Uuid
+  sessionId     String?           @db.Uuid
+  uploadedById  String            @db.Uuid
   fileName      String
-  storageKey    String
-  mimeType      String
-  createdAt     DateTime    @default(now())
-  supervision   Supervision @relation(fields: [supervisionId], references: [id], onDelete: Cascade)
-  session       Session?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
-  uploadedBy    User        @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  storageKey    String            @unique @map("storage_key")
+  mimeType      String            @map("mime_type")
+  versionNumber Int               @map("version_number")
+  documentType  DocumentType      @default(DRAFT_TA) @map("document_type")
+  fileSize      Int               @map("file_size")
+  checksum      String
+  createdAt     DateTime          @default(now())
+  supervision   Supervision       @relation(fields: [supervisionId], references: [id], onDelete: Cascade)
+  session       Session?          @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  uploadedBy    User              @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  comments      DocumentComment[]
+  revisionItems RevisionItem[]
 
+  @@unique([supervisionId, documentType, versionNumber])
   @@index([supervisionId])
   @@index([sessionId])
   @@map("documents")
+}
+
+model DocumentComment {
+  id         String            @id @default(uuid()) @db.Uuid
+  documentId String            @map("document_id") @db.Uuid
+  authorId   String            @map("author_id") @db.Uuid
+  parentId   String?           @map("parent_id") @db.Uuid
+  reference  String?
+  body       String
+  createdAt  DateTime          @default(now()) @map("created_at")
+  document   Document          @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  author     User              @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  parent     DocumentComment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies    DocumentComment[] @relation("CommentReplies")
+
+  @@index([documentId, createdAt])
+  @@index([parentId, createdAt])
+  @@map("document_comments")
+}
+
+model RevisionHistory {
+  id             String          @id @default(uuid()) @db.Uuid
+  revisionItemId String          @map("revision_item_id") @db.Uuid
+  changedById    String          @map("changed_by_id") @db.Uuid
+  previousStatus RevisionStatus? @map("previous_status")
+  status         RevisionStatus
+  note           String?
+  createdAt      DateTime        @default(now()) @map("created_at")
+  revisionItem   RevisionItem    @relation(fields: [revisionItemId], references: [id], onDelete: Cascade)
+  changedBy      User            @relation("RevisionHistoryActor", fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([revisionItemId, createdAt])
+  @@map("revision_history")
 }
 
 model ChangeLog {

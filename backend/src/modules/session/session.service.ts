@@ -6,6 +6,7 @@ import {
   SessionVerificationStatus,
 } from "@prisma/client";
 import { prisma } from "../../config/prisma.js";
+import { createLogbookPdf } from "./logbook-pdf.js";
 import type {
   CreateSessionNoteInput,
   SessionNoteFields,
@@ -299,6 +300,40 @@ export class SessionService {
       );
       return updated;
     });
+  }
+
+  async exportStudentLogbook(studentId: string): Promise<Buffer> {
+    const supervision = await prisma.supervision.findUnique({
+      where: { studentId },
+      select: {
+        thesisTitle: true,
+        student: { select: { fullName: true, identifierNumber: true } },
+        supervisor: { select: { fullName: true } },
+        sessions: {
+          where: {
+            status: SessionStatus.COMPLETED,
+            verificationStatus: SessionVerificationStatus.TERVERIFIKASI,
+            isVerified: true,
+            submittedById: { not: null },
+          },
+          orderBy: [{ scheduledAt: "asc" }, { createdAt: "asc" }],
+          select: {
+            scheduledAt: true,
+            topic: true,
+            discussionSummary: true,
+            supervisorGuidance: true,
+            followUp: true,
+            supervisorFeedback: true,
+            verifiedAt: true,
+            verifiedBy: { select: { fullName: true } },
+          },
+        },
+      },
+    });
+    if (!supervision) {
+      throw new SessionError(404, "Data bimbingan mahasiswa tidak ditemukan.");
+    }
+    return createLogbookPdf(supervision);
   }
 }
 
