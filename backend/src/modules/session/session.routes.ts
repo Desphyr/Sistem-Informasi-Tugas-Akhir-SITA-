@@ -16,6 +16,11 @@ export async function handleSessionRoutes(
   const path = normalizePath(request.url);
   const authRequest = request as AuthenticatedRequest;
 
+  if (path === "/api/student/supervision/logbook-export" && method === "GET") {
+    await sessionController.exportStudentLogbook(authRequest, response);
+    return true;
+  }
+
   if (path === "/api/student/sessions") {
     if (method === "GET") {
       await sessionController.listStudentSessions(authRequest, response);
