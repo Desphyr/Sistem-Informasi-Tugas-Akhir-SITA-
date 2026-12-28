@@ -79,3 +79,25 @@ Backend menggunakan server `node:http` long-running (`backend/src/index.ts`) dan
 3. **Cek CORS & API URL Frontend**:
    - Jika browser menampilkan error CORS, pastikan `CORS_ORIGIN` di backend persis sama dengan origin Vercel (termasuk `https://`, tanpa trailing slash).
    - Jika frontend masih memanggil `localhost` atau `/api` ke domain Vercel, pastikan `VITE_API_BASE_URL` sudah diset dan frontend sudah di-redeploy.
+
+---
+
+## 5. Kebijakan File Storage & Keamanan Dokumen (Sprint 4 — US-14)
+
+Untuk mendukung unggah draf tugas akhir berversi (`US-14`) tanpa menambah layanan storage baru di luar ekosistem proyek:
+
+| Aspek | Development / QA Lokal | Production |
+|---|---|---|
+| **Lokasi Penyimpanan** | Direktori lokal backend (`STORAGE_LOCAL_DIR=./uploads`, di-ignore oleh `.gitignore`) | **Private Bucket** Supabase Storage (`SUPABASE_STORAGE_BUCKET=sita-drafts`) |
+| **Jenis File Diizinkan** | `.pdf` (`application/pdf`) dan `.docx` (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) | Sama, divalidasi di backend (MIME type + ekstensi) |
+| **Batas Ukuran File** | Maksimum **20 MB** (`UPLOAD_MAX_SIZE_MB=20`) | Maksimum **20 MB** |
+| **Kebijakan Akses** | Tidak ada static file serving publik; unduhan wajib melalui endpoint backend yang dilindungi JWT + RBAC (`STUDENT` pemilik bimbingan & `SUPERVISOR` pembimbing terkait) | Bucket **tidak bersifat public**; akses hanya lewat backend menggunakan `SUPABASE_SERVICE_ROLE_KEY` (atau signed URL berumur pendek), tidak pernah mengekspos service key ke `frontend/` |
+| **Retensi & Backup** | Data uji lokal dibersihkan berkala | Seluruh versi draf (`v1`, `v2`, dst.) disimpan permanen selama masa TA; backup mengikuti kebijakan snapshot/storage proyek Supabase |
+
+---
+
+## 6. Dukungan Environment Sprint 3–5 (QA & Stabilitas)
+
+- **Sprint 3 (`US-11`, `US-12`, `US-13`)**: Pipeline CI memverifikasi seluruh migrasi Prisma + seed pada PostgreSQL 16 serta seluruh suite unit test backend sebelum merge ke `backend`.
+- **Sprint 4 (`US-14`, `US-15`, `US-16`)**: Backend memakai `STORAGE_DRIVER=local` di dev/QA dan `supabase` (bucket privat) di production; tidak ada berkas upload uji yang ikut ter-commit karena `uploads/` dan `backend/uploads/` masuk `.gitignore`.
+- **Sprint 5 (`US-17`, `US-18`)**: Pengujian E2E & UAT dijalankan pada environment staging terpisah dari database production dengan log JSON ter-redaksi (`backend/src/utils/logger.ts`).
