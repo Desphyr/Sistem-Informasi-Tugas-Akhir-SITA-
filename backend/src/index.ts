@@ -10,6 +10,9 @@ import { handleSupervisionRoutes } from "./modules/supervision/supervision.route
 import { handleSchedulingRoutes } from "./modules/scheduling/scheduling.routes.js";
 import { logError, logInfo } from "./utils/logger.js";
 import { handleSessionRoutes } from "./modules/session/session.routes.js";
+import { handleDocumentRoutes } from "./modules/document/document.routes.js";
+import { handleRevisionRoutes } from "./modules/revision/revision.routes.js";
+import { handleProgressRoutes } from "./modules/progress/progress.routes.js";
 import { sendJson } from "./utils/response.js";
 
 function applyCorsHeaders(request: IncomingMessage, response: ServerResponse): void {
@@ -60,31 +63,49 @@ export function createApplicationServer() {
         return;
       }
 
-      // 4. Dispatch Supervision & Thesis Title Routes
+      // 4. Dispatch versioned documents and document feedback
+      const handledByDocuments = await handleDocumentRoutes(request, response);
+      if (handledByDocuments) {
+        return;
+      }
+
+      // 5. Dispatch revision state transitions
+      const handledByRevisions = await handleRevisionRoutes(request, response);
+      if (handledByRevisions) {
+        return;
+      }
+
+      // 6. Dispatch progress dashboards and timelines
+      const handledByProgress = await handleProgressRoutes(request, response);
+      if (handledByProgress) {
+        return;
+      }
+
+      // 7. Dispatch Supervision & Thesis Title Routes
       const handledBySupervision = await handleSupervisionRoutes(request, response);
       if (handledBySupervision) {
         return;
       }
 
-      // 5. Dispatch Authorization / RBAC Routes
+      // 8. Dispatch Authorization / RBAC Routes
       const handledByRbac = await handleAuthorizationRoutes(request, response);
       if (handledByRbac) {
         return;
       }
 
-      // 6. Dispatch Audit Routes (/api/audit/*)
+      // 9. Dispatch Audit Routes (/api/audit/*)
       const handledByAudit = await handleAuditRoutes(request, response);
       if (handledByAudit) {
         return;
       }
 
-      // 7. Dispatch User Management Routes (/api/admin/users/*)
+      // 10. Dispatch User Management Routes (/api/admin/users/*)
       const handledByUser = await handleUserRoutes(request, response);
       if (handledByUser) {
         return;
       }
 
-      // 8. Health check endpoint
+      // 11. Health check endpoint
       if (request.method === "GET" && request.url === "/health") {
         try {
           await prisma.$queryRaw`SELECT 1`;
@@ -105,7 +126,7 @@ export function createApplicationServer() {
         return;
       }
 
-      // 9. Fallback 404 Not Found
+      // 12. Fallback 404 Not Found
       sendJson(response, 404, {
         statusCode: 404,
         error: "Not Found",
