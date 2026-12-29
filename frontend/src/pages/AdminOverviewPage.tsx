@@ -3,12 +3,19 @@ import { Link } from "react-router-dom";
 import { useSession } from "../auth/SessionContext";
 import { EmptyState, ErrorBanner, LoadingState } from "../components/Feedback";
 import { apiRequest, requireData } from "../lib/api";
-import type { AuditListResponse, AuditLog, Supervision, UserListResponse } from "../types";
+import type {
+  AuditListResponse,
+  AuditLog,
+  Supervision,
+  SupervisionTimeline,
+  UserListResponse,
+} from "../types";
 
 interface OverviewState {
   students: number;
   supervisors: number;
   supervisions: Supervision[];
+  timelines: SupervisionTimeline[];
   recentLogs: AuditLog[];
   auditLogs: number;
 }
@@ -22,23 +29,29 @@ export function AdminOverviewPage() {
     let active = true;
     async function load() {
       try {
-        const [access, studentsResponse, supervisorsResponse, supervisionResponse, auditResponse] = await Promise.all([
+        const [access, studentsResponse, supervisorsResponse, supervisionResponse, auditResponse, timelineResponse] = await Promise.all([
           apiRequest<{ scope: string; accessLevel: string }>("/api/admin/overview"),
           apiRequest<UserListResponse>("/api/admin/users?role=STUDENT&limit=1"),
           apiRequest<UserListResponse>("/api/admin/users?role=SUPERVISOR&isActive=true&limit=1"),
           apiRequest<{ supervisions: Supervision[] }>("/api/admin/supervisions"),
           apiRequest<AuditListResponse>("/api/audit/logs?limit=5"),
+          apiRequest<SupervisionTimeline[]>("/api/admin/supervisions/timeline").catch(() => ({
+            statusCode: 200,
+            data: [] as SupervisionTimeline[],
+          })),
         ]);
         if (requireData(access).scope !== "ADMIN") throw new Error("Respons hak akses admin tidak valid.");
         const students = requireData(studentsResponse);
         const supervisors = requireData(supervisorsResponse);
         const supervisions = requireData(supervisionResponse);
         const auditLogs = requireData(auditResponse);
+        const timelines = timelineResponse.data ?? [];
         if (active) {
           setStats({
             students: students.pagination.total,
             supervisors: supervisors.pagination.total,
             supervisions: supervisions.supervisions,
+            timelines,
             recentLogs: auditLogs.logs,
             auditLogs: auditLogs.pagination.total,
           });
@@ -117,6 +130,50 @@ export function AdminOverviewPage() {
               <Link className="activity-link" to="/dashboard/admin/audit">Lihat semua aktivitas <span aria-hidden="true">→</span></Link>
             </section>
           </div>
+
+          {stats.timelines.length > 0 && (
+            <section className="table-card admin-progress-card">
+              <div className="section-card-heading">
+                <div>
+                  <h2>Monitoring Progres Tugas Akhir (CP-2..CP-5)</h2>
+                  <p>Ringkasan progres checkpoint nyata, sesi terverifikasi, dan revisi terbuka per mahasiswa</p>
+                </div>
+                <span className="count-chip">{stats.timelines.length} bimbingan</span>
+              </div>
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mahasiswa</th>
+                      <th>Pembimbing</th>
+                      <th>Checkpoint aktif</th>
+                      <th>Progres</th>
+                      <th>Sesi terverifikasi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stats.timelines.map((item) => (
+                      <tr key={item.supervisionId}>
+                        <td>
+                          <strong>{item.student.fullName}</strong>
+                          <div><small>{item.student.identifierNumber || item.student.id}</small></div>
+                        </td>
+                        <td>{item.supervisor.fullName}</td>
+                        <td>{item.activeCheckpoint ? `Tahap ${item.activeCheckpoint}` : "Seluruh CP-2..CP-5 tercapai"}</td>
+                        <td>
+                          <span className={`status-pill ${item.progressPercent === 100 ? "compliance-pill-ok" : "compliance-pill-warn"}`}>
+                            <i />
+                            {item.completedCheckpoints}/{item.totalCheckpoints} ({item.progressPercent}%)
+                          </span>
+                        </td>
+                        <td>{item.eligibility.verifiedSessions} / {item.eligibility.minVerifiedSessions} sesi</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
         </>
       )}
       {error && !stats && <EmptyState title="Ringkasan tidak tersedia">Periksa koneksi backend, lalu muat ulang halaman.</EmptyState>}

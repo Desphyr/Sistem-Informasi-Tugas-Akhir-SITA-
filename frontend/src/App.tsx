@@ -6,8 +6,11 @@ import { AdminOverviewPage } from "./pages/AdminOverviewPage";
 import { AuditLogPage } from "./pages/AuditLogPage";
 import { LoginPage } from "./pages/LoginPage";
 import { StudentDashboardPage } from "./pages/StudentDashboardPage";
+import { StudentDocumentsPage } from "./pages/StudentDocumentsPage";
+import { StudentSessionsPage } from "./pages/StudentSessionsPage";
 import { SupervisorAssignmentPage } from "./pages/SupervisorAssignmentPage";
 import { SupervisorDashboardPage } from "./pages/SupervisorDashboardPage";
+import { SupervisorStudentDetailPage } from "./pages/SupervisorStudentDetailPage";
 import { UserManagementPage } from "./pages/UserManagementPage";
 import { SchedulingPage } from "./pages/SchedulingPage";
 
@@ -42,10 +45,13 @@ export function App() {
       </Route>
       <Route path="/dashboard/lecturer" element={<RequireRole role="SUPERVISOR" />}>
         <Route index element={<SupervisorDashboardPage />} />
+        <Route path="students/:studentId" element={<SupervisorStudentDetailPage />} />
         <Route path="schedules" element={<SchedulingPage role="SUPERVISOR" />} />
       </Route>
       <Route path="/dashboard/student" element={<RequireRole role="STUDENT" />}>
         <Route index element={<StudentDashboardPage />} />
+        <Route path="sessions" element={<StudentSessionsPage />} />
+        <Route path="documents" element={<StudentDocumentsPage />} />
         <Route path="schedules" element={<SchedulingPage role="STUDENT" />} />
       </Route>
       <Route path="*" element={<HomeRedirect />} />

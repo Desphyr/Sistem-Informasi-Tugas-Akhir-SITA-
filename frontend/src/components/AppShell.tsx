@@ -32,14 +32,17 @@ export function AppShell() {
         { to: "/dashboard/admin/supervisions", label: "Penetapan pembimbing", icon: "⌂" },
         { to: "/dashboard/admin/audit", label: "Log aktivitas", icon: "◷" },
       ]
-    : [
-        { to: dashboardPaths[currentUser.role], label: "Beranda", icon: "▦", end: true },
-        {
-          to: currentUser.role === "SUPERVISOR" ? "/dashboard/lecturer/schedules" : "/dashboard/student/schedules",
-          label: "Jadwal & target",
-          icon: "◷",
-        },
-      ];
+    : currentUser.role === "SUPERVISOR"
+      ? [
+          { to: dashboardPaths.SUPERVISOR, label: "Beranda", icon: "▦", end: true },
+          { to: "/dashboard/lecturer/schedules", label: "Jadwal & target", icon: "◷" },
+        ]
+      : [
+          { to: dashboardPaths.STUDENT, label: "Beranda", icon: "▦", end: true },
+          { to: "/dashboard/student/sessions", label: "Bimbingan", icon: "✎" },
+          { to: "/dashboard/student/documents", label: "Dokumen & revisi", icon: "▣" },
+          { to: "/dashboard/student/schedules", label: "Jadwal & target", icon: "◷" },
+        ];
 
   useEffect(() => {
     setNavigationOpen(false);
