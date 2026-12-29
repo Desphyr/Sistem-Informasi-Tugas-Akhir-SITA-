@@ -10,12 +10,12 @@
 
 | US | Issue | Frontend status | Basis |
 |---|---|---|---|
-| US-11 | #8 | Existing, not fully integrated | Batch code in `1fb3027`; PR #43 and tests exist; latest CI failed |
+| US-11 | #8 | Existing, not fully integrated | Batch code in `1fb3027`; PR #43 and tests exist; latest CI success |
 | US-12 | #9 | Existing, not fully integrated | Batch code in `1fb3027`; PR #42; latest CI success |
-| US-13 | #24 | Existing, not fully integrated | Batch code in `1fb3027`; PR #45; latest CI failed |
-| US-14 | #10 | Existing, not fully integrated | Batch code in `1fb3027`; PR #46; latest CI failed |
-| US-15 | #11 | Existing, not fully integrated | Batch code in `1fb3027`; PR #47; latest CI failed |
-| US-16 | #25 | Existing, not fully integrated | Batch code in `1fb3027`; PR #48; latest CI failed |
+| US-13 | #24 | Existing, not fully integrated | Batch code in `1fb3027`; PR #45; latest CI success |
+| US-14 | #10 | Existing, not fully integrated | Batch code in `1fb3027`; PR #46; latest CI success |
+| US-15 | #11 | Existing, not fully integrated | Batch code in `1fb3027`; PR #47; latest CI success |
+| US-16 | #25 | Existing, not fully integrated | Batch code in `1fb3027`; PR #48; latest CI success |
 | US-17 | #12 | Existing, not fully integrated | Batch code in `1fb3027`; individual PR #49 |
 
 No user story is classified as `Done` because end-to-end live verification and screenshot evidence are absent.

@@ -29,13 +29,13 @@ GitHub Actions runs for the individual PR heads were verified:
 | PR | Latest observed CI |
 |---|---|
 | #42 US-12 | Success |
-| #43 US-11 | Failure before test execution |
-| #45 US-13 | Failure |
-| #46 US-14 | Failure |
-| #47 US-15 | Failure |
-| #48 US-16 | Failure |
+| #43 US-11 | Success after `227f4d4` CI compatibility fix |
+| #45 US-13 | Success after `de0c491` CI compatibility fix |
+| #46 US-14 | Success after `68d10bc` CI compatibility fix |
+| #47 US-15 | Success after `de9f967` CI compatibility fix |
+| #48 US-16 | Success after `dad7601` CI compatibility fix |
 
-US-11 CI failed in the frontend test worker because `jsdom`/`undici` requirements are incompatible with the Node 20 runner. The PR's later stated test/build success does not match the latest CI evidence.
+The earlier US-11 CI failure was caused by `jsdom`/`undici` incompatibility with Node 20. The PR head was updated to Node 22-compatible `jsdom` and CI now passes.
 
 Local repaired validation on 2026-12-29:
 
