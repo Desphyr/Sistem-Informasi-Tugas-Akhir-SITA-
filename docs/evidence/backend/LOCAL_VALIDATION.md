@@ -31,6 +31,8 @@ The test command covers authentication, RBAC, audit, users, supervision, schedul
 - Student, supervisor, and admin timeline role scopes were exercised against live PostgreSQL.
 - Student sessions/documents/revisions live empty states were verified.
 - Logbook export returned a valid PDF file.
+- Live session creation and verification were exercised through the authenticated frontend/API flow.
+- Live document upload and comment creation were exercised through the authenticated frontend/API flow.
 - Live frontend login and admin dashboard were verified in the browser.
 - Live migration, seed, Supabase private storage upload/download, and cross-role database E2E were not run.
 - The test suite reports pass using the repository test setup; live database behavior remains to be verified in an approved environment.

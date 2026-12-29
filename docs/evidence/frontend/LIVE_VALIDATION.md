@@ -26,6 +26,20 @@
 - Admin timeline API returned 5 supervision timelines.
 - Student sessions, documents, and revisions APIs returned live empty arrays.
 - Logbook export API returned a valid PDF signature (`%PDF-1.4`) with live backend.
+- Student live flow verified:
+  - session form create and live list;
+  - document upload from a temporary valid PDF;
+  - document comment creation.
+- Supervisor live flow verified:
+  - student detail loads with real timeline/session data;
+  - session verification changes status and increments verified-session count.
+- Browser screenshots were captured for:
+  - student dashboard;
+  - lecturer dashboard;
+  - lecturer student detail;
+  - verified session;
+  - student session success;
+  - document/comment success.
 
 ## Not yet verified
 
