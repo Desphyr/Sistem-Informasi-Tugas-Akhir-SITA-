@@ -96,7 +96,7 @@ The comments below are prepared for publication on the linked issues. They inten
 ### Frontend Implementation Evidence
 
 - Batch implementation commit: `1fb30272556b85ef992454739df73c6f9d855622`
-- No individual PR exists.
+- Individual PR: [#49](https://github.com/Desphyr/Sistem-Informasi-Tugas-Akhir-SITA-/pull/49)
 - Evidence: `docs/evidence/frontend/US-17.md`
 - Pages: student dashboard and supervisor student detail
 - Components: `frontend/src/components/TimelinePanel.tsx`

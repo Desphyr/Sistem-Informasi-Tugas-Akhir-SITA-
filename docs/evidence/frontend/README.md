@@ -18,7 +18,7 @@
 | US-14 | Existing, not fully integrated | Frontend exists in batch commit; PR #46 test/documentation-only; latest CI failed |
 | US-15 | Existing, not fully integrated | Frontend exists in batch commit; PR #47 test/documentation-only; latest CI failed |
 | US-16 | Existing, not fully integrated | Frontend exists in batch commit; PR #48 test/documentation-only; latest CI failed |
-| US-17 | Existing, not fully integrated | Frontend exists in batch commit; no individual PR exists |
+| US-17 | Existing, not fully integrated | Frontend exists in batch commit; individual PR #49 exists and CI is pending |
 
 The individual PR branches do not contain application-code changes relative to `main`; the application code was included in the earlier batch merge commit `1fb3027`. The PR branches add tests, CI/dependency configuration, README changes, and frontend evidence documents.
 
@@ -50,4 +50,4 @@ Local repaired validation on 2026-12-29:
 - Review the project item states after evidence comments are published.
 - Update project items only after PR review/merge, not before.
 
-The issue-comment text is prepared in `issue-comments.md`; it must be published using an authenticated GitHub account with write access.
+The issue comments have been published. Project write access remains blocked because the Git credential in use lacks `read:project`/`project` scope.
