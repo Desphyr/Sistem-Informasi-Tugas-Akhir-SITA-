@@ -17,4 +17,5 @@ Vite runs at `http://localhost:5173` and proxies `/api` and `/auth` to
 to `.env` and set `VITE_API_PROXY_TARGET`. Set `VITE_API_BASE_URL` only when
 the browser should call a separately hosted API origin.
 
-Run `npm run build` to type-check and create the static bundle in `dist/`.
+Run `npm test` for the frontend component tests. Run `npm run build` to
+type-check and create the static bundle in `dist/`.
