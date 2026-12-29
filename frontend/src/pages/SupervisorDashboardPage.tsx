@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { EmptyState, ErrorBanner, LoadingState } from "../components/Feedback";
 import { apiRequest, requireData } from "../lib/api";
 import type { Supervision, SupervisionParameter } from "../types";
@@ -110,6 +111,12 @@ export function SupervisorDashboardPage() {
                   <div className="supervision-start">
                     <small>Mulai bimbingan</small>
                     <strong>{new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" }).format(new Date(item.startedAt))}</strong>
+                    <Link
+                      className="button button-secondary supervision-detail-link"
+                      to={`/dashboard/lecturer/students/${item.studentId}`}
+                    >
+                      Detail &amp; verifikasi →
+                    </Link>
                   </div>
                 </article>
               );

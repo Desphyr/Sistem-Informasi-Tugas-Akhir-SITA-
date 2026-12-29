@@ -55,7 +55,7 @@ export async function apiRequest<T>(
   const headers = new Headers(options.headers);
   const token = getAccessToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  if (options.body && !headers.has("Content-Type")) {
+  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -88,6 +88,66 @@ export async function apiRequest<T>(
   }
 
   return payload;
+}
+
+function parseDownloadFilename(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      return utf8Match[1];
+    }
+  }
+  const quotedMatch = /filename="([^"]+)"/i.exec(header);
+  return quotedMatch?.[1] || fallback;
+}
+
+export async function apiDownload(path: string, fallbackFilename: string): Promise<string> {
+  const headers = new Headers();
+  const token = getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { headers });
+  } catch {
+    throw new ApiError(
+      "Tidak dapat terhubung ke server. Pastikan backend berjalan dan konfigurasi API sudah benar.",
+      0,
+    );
+  }
+
+  if (!response.ok) {
+    let message = `Gagal mengunduh berkas (${response.status}).`;
+    try {
+      const payload = (await response.json()) as ApiResponse<unknown>;
+      message = payload.message || payload.error || message;
+    } catch {
+      // Keep status-based fallback message when response body is not JSON.
+    }
+    if (response.status === 401 && token) {
+      clearAccessToken();
+      window.dispatchEvent(new Event("sita:unauthorized"));
+    }
+    throw new ApiError(message, response.status);
+  }
+
+  const blob = await response.blob();
+  const filename = parseDownloadFilename(
+    response.headers.get("Content-Disposition"),
+    fallbackFilename,
+  );
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  return filename;
 }
 
 export function requireData<T>(response: ApiResponse<T>): T {

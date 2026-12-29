@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
-import { EmptyState, ErrorBanner, LoadingState } from "../components/Feedback";
-import { apiRequest, requireData } from "../lib/api";
-import type { Supervision, SupervisionEligibility, SupervisionParameter } from "../types";
+import { Link } from "react-router-dom";
+import { EmptyState, ErrorBanner, LoadingState, SuccessBanner } from "../components/Feedback";
+import { TimelinePanel } from "../components/TimelinePanel";
+import { apiDownload, apiRequest, requireData } from "../lib/api";
+import type {
+  Supervision,
+  SupervisionEligibility,
+  SupervisionParameter,
+  SupervisionTimeline,
+} from "../types";
 
 interface StudentSupervisionResponse {
   scope: string;
@@ -20,18 +27,26 @@ export function StudentDashboardPage() {
   const [supervision, setSupervision] = useState<Supervision | null>(null);
   const [eligibility, setEligibility] = useState<SupervisionEligibility | null>(null);
   const [parameters, setParameters] = useState<SupervisionParameter | null>(null);
+  const [timeline, setTimeline] = useState<SupervisionTimeline | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState("");
 
   useEffect(() => {
     let active = true;
-    apiRequest<StudentSupervisionResponse>("/api/student/supervision")
-      .then(requireData)
-      .then((result) => {
+    Promise.all([
+      apiRequest<StudentSupervisionResponse>("/api/student/supervision").then(requireData),
+      apiRequest<SupervisionTimeline>("/api/student/supervision/timeline")
+        .then(requireData)
+        .catch(() => null),
+    ])
+      .then(([result, timelineResult]) => {
         if (active) {
           setSupervision(result.supervision);
           setEligibility(result.eligibility ?? result.supervision?.eligibility ?? null);
           setParameters(result.parameters ?? null);
+          setTimeline(timelineResult);
           setLoaded(true);
         }
       })
@@ -44,6 +59,23 @@ export function StudentDashboardPage() {
     return () => { active = false; };
   }, []);
 
+  async function handleExportLogbook() {
+    setExporting(true);
+    setError("");
+    setExportMessage("");
+    try {
+      const filename = await apiDownload(
+        "/api/student/supervision/logbook-export",
+        "sita-logbook.pdf",
+      );
+      setExportMessage(`Berkas logbook (${filename}) berhasil diunduh.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Ekspor logbook PDF gagal.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const minRequired = eligibility?.minVerifiedSessions ?? parameters?.minVerifiedSessions ?? 8;
   const verifiedCount = eligibility?.verifiedSessions ?? 0;
   const progressPercent = minRequired > 0 ? Math.min(100, Math.round((verifiedCount / minRequired) * 100)) : 0;
@@ -54,10 +86,29 @@ export function StudentDashboardPage() {
         <div>
           <span className="eyebrow">PORTAL MAHASISWA</span>
           <h1>Bimbingan saya</h1>
-          <p>Informasi pembimbing, judul tugas akhir, dan status kelayakan administrasi Anda.</p>
+          <p>Informasi pembimbing, kelayakan administrasi, progres tahapan, dan dokumen pendukung Anda.</p>
         </div>
+        {supervision && (
+          <div className="row-actions">
+            <Link className="button button-secondary" to="/dashboard/student/sessions">
+              Catat bimbingan
+            </Link>
+            <Link className="button button-secondary" to="/dashboard/student/documents">
+              Dokumen &amp; revisi
+            </Link>
+            <button
+              className="button button-primary"
+              type="button"
+              disabled={exporting}
+              onClick={() => void handleExportLogbook()}
+            >
+              {exporting ? "Menyiapkan PDF..." : "Ekspor logbook PDF"}
+            </button>
+          </div>
+        )}
       </div>
       {error && <ErrorBanner>{error}</ErrorBanner>}
+      {exportMessage && <SuccessBanner>{exportMessage}</SuccessBanner>}
       {!loaded && !error && <LoadingState label="Memuat data bimbingan..." />}
       {loaded && !error && !supervision && (
         <EmptyState title="Belum ada penetapan pembimbing">
@@ -150,6 +201,8 @@ export function StudentDashboardPage() {
               </div>
             </article>
           )}
+
+          {timeline && <TimelinePanel timeline={timeline} />}
         </div>
       )}
     </section>
