@@ -20,6 +20,12 @@
   - 5 supervision assignments;
   - 3 audit entries.
 - Admin dashboard UI was captured in the browser.
+- Seeded student, supervisor, and admin role logins were verified.
+- Student timeline API returned live supervision data and 50% progress.
+- Supervisor timeline API returned live role-scoped timeline data.
+- Admin timeline API returned 5 supervision timelines.
+- Student sessions, documents, and revisions APIs returned live empty arrays.
+- Logbook export API returned a valid PDF signature (`%PDF-1.4`) with live backend.
 
 ## Not yet verified
 
@@ -27,6 +33,8 @@
 - Mobile/responsive viewport checks.
 - Loading, empty, error, upload/download, comments, revisions, PDF export, and timeline flows with authenticated roles.
 - Supabase private storage.
+- Authenticated student/supervisor dashboard screenshots.
+- Mobile/responsive viewport checks.
 
 ## Screenshot
 
