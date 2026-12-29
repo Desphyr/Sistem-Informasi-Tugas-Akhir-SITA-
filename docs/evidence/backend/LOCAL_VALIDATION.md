@@ -22,8 +22,12 @@ The test command covers authentication, RBAC, audit, users, supervision, schedul
 
 ## Live environment limitations
 
-- Docker Desktop was not running and its Linux engine was unavailable.
-- No local PostgreSQL server was available on port 5432.
+- Docker Desktop was started for live validation.
+- PostgreSQL 16 container was healthy and migrations were applied.
+- Database seed was regenerated after a stale Prisma client issue and completed successfully.
+- Backend health endpoint returned HTTP 200 with database connected.
+- Authenticated admin login was verified against the live local database.
+- Live frontend login and admin dashboard were verified in the browser.
 - Live migration, seed, Supabase private storage upload/download, and cross-role database E2E were not run.
 - The test suite reports pass using the repository test setup; live database behavior remains to be verified in an approved environment.
 
